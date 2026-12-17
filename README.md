@@ -30,7 +30,7 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 |---|---|
 | **Discover** | A shelf of quotes, tiered: category arcs, stacked vertically, each a wheel of posters. Today's quote opens first. |
 | **Create** | Type your own line. Mood, form and texture are inferred, then editable. |
-| **Saved** | Double-tap any poster to keep it. Saved walls get their own pager. |
+| **Saved** | Tap the heart beside the name to keep a poster. Saved walls get their own pager. |
 | **Set** | Home, lock, or both, from the dock. Confirms in place. |
 | **Export** | Writes a full-resolution PNG to `Pictures/QuoteWalls`. |
 | **Auto change** | Off / 6h / 12h / 24h via `WorkManager`. Optionally rotate saved quotes only. |
@@ -60,7 +60,7 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
   starts stacked and fans out to its seats. The art inside drifts 12dp behind the card (parallax) so the frame reads as a window.
 - **Motion is slow and singular.** A 1.4s intro lift, a 900ms hero fade per tab, a 7s breathing
   ambient light, 700ms caption slides. Nothing bounces twice; nothing loops in your face.
-- **Every control is at least 48dp tall**, including the tab row, the category shelf, the filmstrip
+- **Every control is at least 48dp tall**, including the tab row, the category shelf
   thumbnails and the sheet options.
 
 ## The art engine
@@ -111,7 +111,7 @@ always produce the same wall. Remix bumps the seed.
 app/src/main/java/com/mood/wall/
 ├── MainActivity.kt   screens: welcome flow, home (discover / create / saved), sheets, gestures
 ├── Design.kt         ink palette, mood accents, serif + caps type scale, theme
-├── Art.kt            the renderer: render(spec, w, h) → Bitmap, thumb() for the filmstrip
+├── Art.kt            the renderer: render(spec, w, h) → Bitmap
 └── Quotes.kt         Spec/Mood/Pattern/Texture/Category, the quote library, analyze()
 
 app/src/test/java/com/mood/wall/QuotesTest.kt   keyword classifier smoke test
