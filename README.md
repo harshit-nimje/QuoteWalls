@@ -28,7 +28,7 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 
 | | |
 |---|---|
-| **Discover** | A shelf of quotes, tiered: category → full-bleed poster pager → filmstrip. Today's quote opens first. |
+| **Discover** | A shelf of quotes, tiered: category → poster pager → filmstrip. Today's quote opens first. |
 | **Create** | Type your own line. Mood, form and texture are inferred, then editable. |
 | **Saved** | Double-tap any poster to keep it. Saved walls get their own pager. |
 | **Set** | Home, lock, or both. One tap, with a soft flash to confirm. |
@@ -45,20 +45,19 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 
 ## Design language
 
-The poster runs full-bleed behind the status bar; the chrome floats over it on a scrim, so the
-screen *is* the wallpaper rather than a preview of one. Every interactive element is at least
-48dp tall.
-
-The whole app follows four rules:
-
-1. **One canvas, one accent.** Near-black `#07080A` ground. Each mood gets a single luminous hue
-   (sea glass, amber clay, ember, dusk) and nothing else is coloured.
-2. **Two voices in type.** A large quiet serif (Cormorant) for anything that is *said*; tiny
-   wide-tracked caps (Manrope) for anything that is *operated*. No third style, no icons in chrome.
-3. **Motion is weather, not animation.** A 7.6s breathing glow behind the poster, a 680ms crossfade
-   between renders, a 480ms sliding indicator, parallax at 26dp per page. Nothing bounces twice.
-4. **Hairlines, not boxes.** Separation comes from 1dp `#FFFFFF` at 10% alpha. Cards are a shape and
-   a border, never a shadow.
+- **Black and paper, nothing between.** `#000000` ground, `#F8F4EE` ink. Colour comes only from the
+  wallpaper's own mood, which bleeds into the ambient light behind the poster and cross-fades over
+  1.8s when the quote changes.
+- **Two voices, no third.** Manrope at 700/800 for everything you operate — tabs at 25sp, the
+  author at 32sp, sheet options at 44sp. Cormorant serif for everything that is *said*: prompts,
+  empty states, captions. Real variable-font weights, set through `FontVariation`.
+- **The poster is a card, not a screen.** 74% of the width, 28dp radius, a 1dp paper hairline at 8%.
+  Swiping scales the neighbours to .84 and drops them to 30% alpha, so depth comes from the pager
+  itself. The art inside drifts 12dp behind the card (parallax) so the frame reads as a window.
+- **Motion is slow and singular.** A 1.4s intro lift, a 900ms hero fade per tab, a 7s breathing
+  ambient light, 700ms caption slides. Nothing bounces twice; nothing loops in your face.
+- **Every control is at least 48dp tall**, including the tab row, the category shelf, the filmstrip
+  thumbnails and the sheet options.
 
 ## The art engine
 
