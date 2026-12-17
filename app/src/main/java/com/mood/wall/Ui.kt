@@ -9,7 +9,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,22 +19,29 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -42,6 +51,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,6 +101,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -106,10 +122,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -154,6 +173,10 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var sheet by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf(0) } // 0 idle, 1 busy, 2 done, 3 failed
     var zoom by remember { mutableStateOf<ZoomReq?>(null) }
+    var dock by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
+    val slide = remember { Animatable(0f) } // the whole arc: -1 gone upward, 0 seated, +1 waiting below
+    val dragRange = with(LocalDensity.current) { 320.dp.toPx() }
 
     val pool = if (tab == "Saved") saved else if (cat == Category.All) quotes else quotes.filter { it.category() == cat }
     val list = pool
@@ -162,7 +185,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
     val base = if (tab == "Create") custom else list.getOrNull(pager.currentPage)
     val current = base?.let { if (seed == 0) it else it.copy(seed = seed) }
     val imeUp = WindowInsets.isImeVisible
-    // The filmstrip is a bonus tier: on short phones the poster keeps the height instead.
+    // The running head is a bonus tier: on short phones the poster keeps the height instead.
     val tall = LocalConfiguration.current.screenHeightDp > 700
     val who = p.getString("name", "").orEmpty().ifBlank { "Guest" }
 
@@ -196,6 +219,23 @@ fun Home(onEditProfile: () -> Unit = {}) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
+    /** Swipe up = next shelf, down = previous. The old arc leaves, the new one fans in from below. */
+    fun goCat(dir: Int, to: Category? = null) {
+        if (tab != "Discover" || switching) return
+        val n = Category.entries.size
+        val next = to ?: Category.entries[(cat.ordinal + dir + n) % n]
+        if (next == cat) return
+        switching = true
+        scope.launch {
+            slide.animateTo(-dir.toFloat(), tween(360, easing = FastOutLinearInEasing))
+            cat = next; seed = 0
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            slide.snapTo(dir.toFloat())
+            slide.animateTo(0f, tween(850, easing = Cine))
+            switching = false
+        }
+    }
+
     // --- motion: intro, hero fade per tab, ambient colour that follows the mood ---
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -217,21 +257,38 @@ fun Home(onEditProfile: () -> Unit = {}) {
         }
     ) {
         Column(
-            Modifier.safeDrawingPadding().padding(horizontal = 24.dp)
+            Modifier.safeDrawingPadding()
                 .graphicsLayer { alpha = intro; translationY = (1f - intro) * 32.dp.toPx() }
         ) {
             Spacer(Modifier.height(10.dp))
             if (tall) Masthead()
             Tabs(listOf("Discover", "Create", "Saved"), tab, saved.size) { tab = it; seed = 0 }
 
-            if (tab == "Discover") CategoryRow(cat) { cat = it; seed = 0 }
+            if (tab == "Discover") CategoryRow(cat) { c -> goCat(if (c.ordinal > cat.ordinal) 1 else -1, c) }
 
             BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)
-                    .graphicsLayer { alpha = heroAlpha.value },
+                Modifier.weight(1f).fillMaxWidth()
+                    .draggable(
+                        rememberDraggableState { dy ->
+                            scope.launch { slide.snapTo((slide.value + dy / dragRange).coerceIn(-1f, 1f)) }
+                        },
+                        Orientation.Vertical, enabled = tab == "Discover" && !switching,
+                        onDragStopped = { v ->
+                            when {
+                                slide.value < -.3f || v < -900f -> goCat(1)
+                                slide.value > .3f || v > 900f -> goCat(-1)
+                                else -> slide.animateTo(0f, spring(dampingRatio = .8f, stiffness = 300f))
+                            }
+                        }
+                    )
+                    .padding(vertical = 6.dp)
+                    .graphicsLayer {
+                        alpha = heroAlpha.value * (1f - slide.value.absoluteValue)
+                        translationY = slide.value * size.height * .35f
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                val pageW = min(maxWidth * .72f, maxHeight * .86f * RATIO).coerceAtLeast(60.dp)
+                val pageW = min(maxWidth * .78f, maxHeight * .94f * RATIO).coerceAtLeast(60.dp)
                 val gap = 16.dp
                 when {
                     tab == "Create" -> current?.let { c ->
@@ -254,7 +311,8 @@ fun Home(onEditProfile: () -> Unit = {}) {
                                 // k > 0: page sits left of centre. All reads happen here, in the draw phase.
                                 val k = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-2.2f, 2.2f)
                                 val a = k.absoluteValue.coerceIn(0f, 1f)
-                                val fan = intro
+                                // the arc closes up as it leaves and fans open as it arrives
+                                val fan = intro * (1f - .7f * slide.value.absoluteValue)
                                 // The wheel: roll about the card's own centre, sag along a parabola.
                                 rotationZ = -k * WHEEL_TILT * fan
                                 translationY = k * k * WHEEL_DROP.dp.toPx() * fan
@@ -278,45 +336,41 @@ fun Home(onEditProfile: () -> Unit = {}) {
                         }
                     }
                 }
+                if (tab == "Discover") ShelfRail(cat, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
             }
 
-            if (tall && tab != "Create" && list.size > 1) Filmstrip(list, pager.currentPage) { i ->
-                scope.launch { pager.animateScrollToPage(i) }
+            val ready = current != null
+            val kept = current != null && current in saved
+            val tools: @Composable () -> Unit = {
+                Tools(
+                    kept, ready, style = tab == "Create",
+                    onRemix = { seed++ },
+                    onKeep = { current?.let { keep(it) } },
+                    onExport = { current?.let { s -> run("Saved to Pictures") { save(ctx, s) } } },
+                    onStyle = { sheet = "style" }
+                )
             }
-
-            if (tab == "Create") Prompt(input) {
-                input = it.take(160)
-                val a = if (input.isBlank()) null else analyze(input)
-                custom = if (a != null && manual) custom?.let { c -> a.copy(mood = c.mood, pattern = c.pattern, texture = c.texture) } ?: a else a
-            } else Caption(current, pager.currentPage + 1, list.size)
-
-            Spacer(Modifier.height(14.dp))
-            AnimatedVisibility(!imeUp) {
-                val ready = current != null
-                Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
-                    SetButton(listOf("Set wallpaper", "Applying…", "Done", "Couldn’t set")[phase], ready && phase == 0) {
-                        current?.let { s -> run("", main = true) { apply(ctx, s, target) } }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Segmented(listOf("Home", "Lock", "Both"), target - 1) { target = it + 1; p.edit().putInt("target", target).apply() }
-                        Spacer(Modifier.weight(1f))
-                        Txt(if (every == 0L) "Auto off" else "Auto · ${every}h", 14f, 700, alpha = .6f,
-                            modifier = Modifier.tap { sheet = "auto" }.padding(vertical = 15.dp, horizontal = 6.dp))
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        Action("Remix", enabled = ready) { seed++ }
-                        val kept = current != null && current in saved
-                        Action(if (kept) "Saved" else "Save", on = kept, enabled = ready) {
-                            current?.let { s -> keep(s) }
-                        }
-                        if (Build.VERSION.SDK_INT >= 29) Action("Export", enabled = ready) {
-                            current?.let { s -> run("Saved to Pictures") { save(ctx, s) } }
-                        }
-                        if (tab == "Create") Action("Style", enabled = ready) { sheet = "style" }
-                    }
+            if (tab == "Create") {
+                Prompt(input) {
+                    input = it.take(160)
+                    val a = if (input.isBlank()) null else analyze(input)
+                    custom = if (a != null && manual) custom?.let { c -> a.copy(mood = c.mood, pattern = c.pattern, texture = c.texture) } ?: a else a
                 }
-            }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.End) { Box(Modifier.offset(x = 12.dp)) { tools() } }
+            } else Caption(current, pager.currentPage + 1, list.size, tools)
+
+            // room for the dock's closed state, which lives in the overlay below
+            if (!imeUp) Spacer(Modifier.height(84.dp))
         }
+
+        if (!imeUp) Dock(
+            open = dock, setOpen = { dock = it }, phase = phase, ready = current != null,
+            target = target,
+            pickTarget = { target = it + 1; p.edit().putInt("target", target).apply(); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+            autoLabel = if (every == 0L) "Off" else "${every}h",
+            onAuto = { dock = false; sheet = "auto" },
+            onApply = { current?.let { s -> run("", main = true) { apply(ctx, s, target) } } }
+        )
 
         zoom?.let { z ->
             Zoom(
@@ -350,7 +404,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
 @Composable
 fun Masthead() {
     val date = remember { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(java.util.Date()).uppercase() }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt("QUOTEWALLS", 11f, 800, alpha = .55f, track = .24f)
             Spacer(Modifier.weight(1f))
@@ -362,7 +416,7 @@ fun Masthead() {
 
 @Composable
 fun Tabs(items: List<String>, selected: String, savedCount: Int, pick: (String) -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp), Alignment.Top) {
         items.forEach { t ->
             val a by animateFloatAsState(if (t == selected) 1f else .3f, tween(600), label = "tab")
             Row(Modifier.tap { pick(t) }.padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
@@ -377,7 +431,7 @@ fun Tabs(items: List<String>, selected: String, savedCount: Int, pick: (String) 
 @Composable
 fun CategoryRow(selected: Category, pick: (Category) -> Unit) =
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         Arrangement.spacedBy(20.dp), Alignment.CenterVertically
     ) {
         Category.entries.forEach { c ->
@@ -388,35 +442,6 @@ fun CategoryRow(selected: Category, pick: (Category) -> Unit) =
             }
         }
     }
-
-@Composable
-fun Filmstrip(list: List<Spec>, current: Int, pick: (Int) -> Unit) =
-    LazyRow(
-        Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        items(list.size) { i -> Thumb(list[i], i == current) { pick(i) } }
-    }
-
-@Composable
-fun Thumb(s: Spec, on: Boolean, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val bmp by produceState<ImageBitmap?>(null, s) {
-        value = withContext(Dispatchers.Default) { thumb(ctx, s).asImageBitmap() }
-    }
-    val a by animateFloatAsState(if (on) 1f else .32f, tween(400), label = "thA")
-    val sc by animateFloatAsState(if (on) 1f else .82f, spring(dampingRatio = .7f, stiffness = 600f), label = "thS")
-    Box(Modifier.width(46.dp).height(62.dp).tap(onClick), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.width(30.dp).height(62.dp)
-                .graphicsLayer { scaleX = sc; scaleY = sc; alpha = a }
-                .clip(RoundedCornerShape(9.dp)).background(Color(0xFF0A0A0A))
-        ) {
-            bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        }
-    }
-}
 
 @Composable
 fun Preview(
@@ -567,45 +592,230 @@ fun Empty() = Column(horizontalAlignment = Alignment.CenterHorizontally, vertica
     Txt("Save a wall and it lives here.", 20f, 500, alpha = .5f, serif = true)
 }
 
+private fun fit(name: String) = when {
+    name.length <= 8 -> 32f
+    name.length <= 11 -> 28f
+    name.length <= 14 -> 25f
+    else -> 21f
+}
+
+/** The name is the headline; the tools sit on its line, flush right. The folio is a small serif under it. */
 @Composable
-fun Caption(s: Spec?, index: Int, total: Int) = Row(Modifier.fillMaxWidth().height(84.dp), verticalAlignment = Alignment.Bottom) {
-    val line = s?.let { (it.author.ifEmpty { "Yours" }) to "${it.mood.name}  ·  ${it.pattern.name}  ·  ${it.texture.name}" } ?: ("" to "")
-    if (s != null && total > 0) {
-        // Big serif folio that rolls like an odometer as the wheel turns.
-        AnimatedContent(
-            index, Modifier.clipToBounds(),
-            transitionSpec = {
-                val up = targetState > initialState
-                (fadeIn(tween(550)) + slideInVertically(tween(650, easing = Cine)) { if (up) it else -it }) togetherWith
-                    (fadeOut(tween(250)) + slideOutVertically(tween(650, easing = Cine)) { if (up) -it else it })
-            }, label = "folio"
-        ) { i -> Txt("%02d".format(i), 60f, 500, alpha = .92f, serif = true, track = -.02f, line = 1f) }
-        Spacer(Modifier.width(14.dp))
+fun Caption(s: Spec?, index: Int, total: Int, tools: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 76.dp), verticalArrangement = Arrangement.Bottom) {
+        val line = s?.let { (it.author.ifEmpty { "Yours" }) to "${it.mood.name}  ·  ${it.pattern.name}  ·  ${it.texture.name}" } ?: ("" to "")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedContent(
+                line.first, Modifier.weight(1f).clipToBounds(),
+                transitionSpec = {
+                    (fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 3 }) togetherWith
+                        (fadeOut(tween(300)) + slideOutVertically(tween(300)) { -it / 3 })
+                }, label = "name"
+            ) { n -> Txt(n, fit(n), 800, track = -.03f, maxLines = 1) }
+            if (s != null) Box(Modifier.offset(x = 12.dp)) { tools() }
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (s != null && total > 0) {
+                // serif folio that rolls like an odometer as the wheel turns
+                AnimatedContent(
+                    index, Modifier.clipToBounds(),
+                    transitionSpec = {
+                        val up = targetState > initialState
+                        (fadeIn(tween(550)) + slideInVertically(tween(650, easing = Cine)) { if (up) it else -it }) togetherWith
+                            (fadeOut(tween(250)) + slideOutVertically(tween(650, easing = Cine)) { if (up) -it else it })
+                    }, label = "folio"
+                ) { i -> Txt("%02d".format(i), 22f, 500, alpha = .92f, serif = true) }
+                Spacer(Modifier.width(12.dp))
+            }
+            AnimatedContent(
+                line.second,
+                transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(300)) }, label = "sub"
+            ) { t -> Txt(t, 10f, 700, alpha = .45f, track = .14f, maxLines = 1) }
+        }
     }
-    Box(Modifier.weight(1f).padding(bottom = 6.dp)) {
-        AnimatedContent(
-            line, Modifier.align(Alignment.BottomStart),
-            transitionSpec = {
-                (fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 4 }) togetherWith
-                    (fadeOut(tween(300)) + slideOutVertically(tween(300)) { -it / 4 })
-            }, label = "caption"
-        ) { (title, sub) ->
-            Column {
-                Txt(title, 28f, 800, track = -.03f, maxLines = 1)
+
+/** A vertical pip rail: which shelf you are on, and a hint that the wheel also moves up and down. */
+@Composable
+fun ShelfRail(selected: Category, modifier: Modifier = Modifier) =
+    Column(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+        Category.entries.forEach { c ->
+            val h by animateDpAsState(if (c == selected) 22.dp else 5.dp, spring(dampingRatio = .7f, stiffness = 400f), label = "pipH")
+            val a by animateFloatAsState(if (c == selected) .9f else .25f, tween(400), label = "pipA")
+            Box(Modifier.width(3.dp).height(h).alpha(a).clip(CircleShape).background(Paper))
+        }
+    }
+
+enum class Glyph { Remix, Heart, Export, Style }
+
+@Composable
+fun Tools(
+    kept: Boolean, enabled: Boolean, style: Boolean,
+    onRemix: () -> Unit, onKeep: () -> Unit, onExport: () -> Unit, onStyle: () -> Unit,
+) = Row(verticalAlignment = Alignment.CenterVertically) {
+    IconTap(Glyph.Remix, "Remix", enabled = enabled, onClick = onRemix)
+    IconTap(Glyph.Heart, if (kept) "Saved" else "Save", on = kept, enabled = enabled, onClick = onKeep)
+    if (Build.VERSION.SDK_INT >= 29) IconTap(Glyph.Export, "Export", enabled = enabled, onClick = onExport)
+    if (style) IconTap(Glyph.Style, "Style", enabled = enabled, onClick = onStyle)
+}
+
+@Composable
+fun IconTap(g: Glyph, label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val press by animateFloatAsState(if (down) .8f else 1f, spring(dampingRatio = .5f, stiffness = 500f), label = "gp")
+    var turns by remember { mutableStateOf(0) }
+    val rot by animateFloatAsState(turns * 180f, tween(800, easing = Cine), label = "gr")
+    val punch = remember { Animatable(1f) }
+    val a by animateFloatAsState(if (!enabled) .2f else if (on) 1f else .78f, tween(300), label = "ga")
+    LaunchedEffect(on) {
+        if (on && g == Glyph.Heart) { punch.snapTo(.6f); punch.animateTo(1f, spring(dampingRatio = .35f, stiffness = 380f)) }
+    }
+    Box(
+        Modifier.size(48.dp).semantics { contentDescription = label }
+            .graphicsLayer { scaleX = press; scaleY = press; alpha = a }
+            .clickable(src, null, enabled = enabled) { if (g == Glyph.Remix) turns++; onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            Modifier.size(24.dp).graphicsLayer {
+                rotationZ = if (g == Glyph.Remix) rot else 0f
+                val sc = if (g == Glyph.Heart) punch.value else 1f
+                scaleX = sc; scaleY = sc
+            }
+        ) { drawGlyph(g, on, Paper) }
+    }
+}
+
+/** Hand-drawn on a 24-unit grid: 1.8 round strokes, one idea per icon. */
+private fun DrawScope.drawGlyph(g: Glyph, on: Boolean, c: Color) {
+    val u = size.width / 24f
+    val st = Stroke(1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    fun Path.m(x: Float, y: Float) = moveTo(x * u, y * u)
+    fun Path.l(x: Float, y: Float) = lineTo(x * u, y * u)
+    fun Path.q(cx: Float, cy: Float, x: Float, y: Float) = quadraticBezierTo(cx * u, cy * u, x * u, y * u)
+    fun Path.b(x1: Float, y1: Float, x2: Float, y2: Float, x: Float, y: Float) = cubicTo(x1 * u, y1 * u, x2 * u, y2 * u, x * u, y * u)
+    when (g) {
+        Glyph.Heart -> {
+            val h = Path().apply {
+                m(12f, 20f)
+                b(6f, 15.5f, 3f, 12.5f, 3f, 8.5f)
+                b(3f, 5.8f, 5f, 4f, 7.4f, 4f)
+                b(9.4f, 4f, 11f, 5.2f, 12f, 6.8f)
+                b(13f, 5.2f, 14.6f, 4f, 16.6f, 4f)
+                b(19f, 4f, 21f, 5.8f, 21f, 8.5f)
+                b(21f, 12.5f, 18f, 15.5f, 12f, 20f)
+                close()
+            }
+            if (on) drawPath(h, c, style = Fill)
+            drawPath(h, c, style = st)
+        }
+        Glyph.Remix -> {
+            val big = Path().apply {
+                m(10.5f, 5f); q(11.5f, 11f, 17.5f, 12.5f); q(11.5f, 14f, 10.5f, 20f); q(9.5f, 14f, 3.5f, 12.5f); q(9.5f, 11f, 10.5f, 5f); close()
+            }
+            val spark = Path().apply {
+                m(19f, 2.5f); q(19.4f, 4.6f, 21.5f, 5f); q(19.4f, 5.4f, 19f, 7.5f); q(18.6f, 5.4f, 16.5f, 5f); q(18.6f, 4.6f, 19f, 2.5f); close()
+            }
+            drawPath(big, c, style = st)
+            drawPath(spark, c, style = Fill)
+        }
+        Glyph.Export -> {
+            val arrow = Path().apply { m(12f, 3.5f); l(12f, 14.5f); m(7.5f, 10.5f); l(12f, 15f); l(16.5f, 10.5f) }
+            val tray = Path().apply {
+                m(4.5f, 15f); l(4.5f, 17.5f); q(4.5f, 20f, 7f, 20f); l(17f, 20f); q(19.5f, 20f, 19.5f, 17.5f); l(19.5f, 15f)
+            }
+            drawPath(arrow, c, style = st)
+            drawPath(tray, c, style = st)
+        }
+        Glyph.Style -> {
+            val rails = Path().apply {
+                m(4f, 7f); l(6.5f, 7f); m(11.5f, 7f); l(20f, 7f)
+                m(4f, 12f); l(12.5f, 12f); m(17.5f, 12f); l(20f, 12f)
+                m(4f, 17f); l(5.5f, 17f); m(10.5f, 17f); l(20f, 17f)
+            }
+            drawPath(rails, c, style = st)
+            drawCircle(c, 2.4f * u, Offset(9f * u, 7f * u), style = st)
+            drawCircle(c, 2.4f * u, Offset(15f * u, 12f * u), style = st)
+            drawCircle(c, 2.4f * u, Offset(8f * u, 17f * u), style = st)
+        }
+    }
+}
+
+/**
+ * The bottom dock. Closed it is one pill. Opened, the pill stays put and a panel rises out of it:
+ * where to set the wall, and auto change. The pill becomes Apply.
+ */
+@Composable
+fun BoxScope.Dock(
+    open: Boolean, setOpen: (Boolean) -> Unit, phase: Int, ready: Boolean,
+    target: Int, pickTarget: (Int) -> Unit, autoLabel: String, onAuto: () -> Unit, onApply: () -> Unit,
+) {
+    val prog by animateFloatAsState(if (open) 1f else 0f, tween(650, easing = Cine), label = "dock")
+    BackHandler(open) { setOpen(false) }
+    LaunchedEffect(phase) { if (phase == 2) { delay(900); setOpen(false) } }
+
+    if (prog > .01f) Box(Modifier.fillMaxSize().background(Ink.copy(alpha = .6f * prog)).tap { setOpen(false) })
+
+    val shape = RoundedCornerShape(34.dp)
+    val where = listOf("Home", "Lock", "Both")[(target - 1).coerceIn(0, 2)]
+    val label = if (phase != 0) listOf("", "Applying…", "Done", "Couldn’t set")[phase] else if (open) "Apply to $where" else "Set wallpaper"
+    Column(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
+            .padding(horizontal = (24f - 12f * prog).dp).padding(bottom = (12f - 0f * prog).dp)
+            .clip(shape).background(Color(0xFF111114).copy(alpha = prog))
+            .border(1.dp, Paper.copy(alpha = .08f * prog), shape)
+            .padding((12f * prog).dp)
+    ) {
+        AnimatedVisibility(
+            open,
+            enter = expandVertically(tween(600, easing = Cine)) + fadeIn(tween(500, delayMillis = 120)),
+            exit = shrinkVertically(tween(450, easing = Cine)) + fadeOut(tween(220))
+        ) {
+            Column(Modifier.padding(horizontal = 6.dp).padding(top = 10.dp, bottom = 14.dp)) {
+                Txt("SET AS", 11f, 700, alpha = .4f, track = .18f)
+                Spacer(Modifier.height(12.dp))
+                FluidSegment(listOf("Home", "Lock", "Both"), target - 1, pickTarget)
                 Spacer(Modifier.height(6.dp))
-                Txt(sub, 10f, 700, alpha = .45f, track = .14f, maxLines = 1)
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).tap { onAuto() }, verticalAlignment = Alignment.CenterVertically) {
+                    Txt("Auto change", 16f, 700, modifier = Modifier.weight(1f))
+                    Txt("$autoLabel  ›", 15f, 700, alpha = .55f)
+                }
+            }
+        }
+        SetButton(label, ready && phase == 0) { if (open) onApply() else setOpen(true) }
+    }
+}
+
+/** A pill that stretches toward where it is going: the leading edge runs ahead, the trailing edge catches up. */
+@Composable
+fun FluidSegment(items: List<String>, selected: Int, pick: (Int) -> Unit) {
+    val prev = remember { intArrayOf(selected) }
+    val dir = remember(selected) { val d = selected - prev[0]; prev[0] = selected; d }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(Paper.copy(alpha = .08f))) {
+        val pad = 4.dp
+        val seg = (maxWidth - pad * 2) / items.size
+        val fast = spring<Dp>(dampingRatio = .78f, stiffness = 650f)
+        val slow = spring<Dp>(dampingRatio = .78f, stiffness = 230f)
+        val left by animateDpAsState(pad + seg * selected, if (dir >= 0) slow else fast, label = "segL")
+        val right by animateDpAsState(pad + seg * (selected + 1), if (dir >= 0) fast else slow, label = "segR")
+        Box(
+            Modifier.offset(x = left, y = pad).width((right - left).coerceAtLeast(0.dp)).height(maxHeight - pad * 2)
+                .clip(CircleShape).background(Paper)
+        )
+        Row(Modifier.fillMaxSize().padding(horizontal = pad)) {
+            items.forEachIndexed { i, l ->
+                val fg by animateColorAsState(if (i == selected) Ink else Paper.copy(alpha = .6f), tween(300), label = "segfg")
+                Box(Modifier.weight(1f).fillMaxHeight().tap { pick(i) }, contentAlignment = Alignment.Center) { Txt(l, 15f, 700, color = fg) }
             }
         }
     }
-    if (total > 0 && s != null) Txt("/ %02d".format(total), 12f, 700, alpha = .35f, track = .1f,
-        modifier = Modifier.padding(bottom = 8.dp))
 }
 
 @Composable
 fun Prompt(value: String, onChange: (String) -> Unit) {
     val t = LocalType.current
     val focus = LocalFocusManager.current
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 72.dp), contentAlignment = Alignment.BottomStart) {
             if (value.isEmpty()) Txt("Write something worth keeping.", 24f, 600, alpha = .3f, serif = true)
             BasicTextField(
@@ -635,27 +845,6 @@ fun SetButton(label: String, enabled: Boolean, onClick: () -> Unit) {
             .clickable(src, null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Crossfade(label, label = "setlabel") { Txt(it, 17f, 800, color = Ink, track = .01f) } }
-}
-
-@Composable
-fun Segmented(items: List<String>, selected: Int, pick: (Int) -> Unit) =
-    Row(Modifier.clip(CircleShape).background(Paper.copy(alpha = .08f)).padding(4.dp)) {
-        items.forEachIndexed { i, l ->
-            val on = i == selected
-            val bg by animateColorAsState(if (on) Paper else Paper.copy(alpha = 0f), tween(450), label = "segbg")
-            val fg by animateColorAsState(if (on) Ink else Paper.copy(alpha = .55f), tween(450), label = "segfg")
-            Box(Modifier.clip(CircleShape).background(bg).tap { pick(i) }.padding(horizontal = 18.dp, vertical = 15.dp)) {
-                Txt(l, 14f, 700, color = fg)
-            }
-        }
-    }
-
-@Composable
-fun RowScope.Action(label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val a by animateFloatAsState(if (!enabled) .2f else if (on) 1f else .6f, tween(400), label = "act")
-    Box(Modifier.weight(1f).heightIn(min = 48.dp).tap { if (enabled) onClick() }, contentAlignment = Alignment.Center) {
-        Txt(label, 15f, 700, alpha = a, track = .02f)
-    }
 }
 
 @Composable

@@ -28,10 +28,10 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 
 | | |
 |---|---|
-| **Discover** | A shelf of quotes, tiered: category → poster pager → filmstrip. Today's quote opens first. |
+| **Discover** | A shelf of quotes, tiered: category arcs, stacked vertically, each a wheel of posters. Today's quote opens first. |
 | **Create** | Type your own line. Mood, form and texture are inferred, then editable. |
 | **Saved** | Double-tap any poster to keep it. Saved walls get their own pager. |
-| **Set** | Home, lock, or both. One tap, with a soft flash to confirm. |
+| **Set** | Home, lock, or both, from the dock. Confirms in place. |
 | **Export** | Writes a full-resolution PNG to `Pictures/QuoteWalls`. |
 | **Auto change** | Off / 6h / 12h / 24h via `WorkManager`. Optionally rotate saved quotes only. |
 | **Welcome** | A three-step intro that asks for a name (and an optional email) — stored on the device. |
@@ -41,7 +41,8 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 - **Swipe** the wheel to turn it; a hard flick spins through up to three posters, with a detent tick per page.
 - **Tap a poster** to open it full screen. The card's own rectangle grows to the screen, then the art drifts slowly.
 - **Swipe down** (or tap, or Back) to hand it back to the wheel. **Tap a side poster** to roll it to centre.
-- **Tap a thumbnail** to jump; the wheel rolls to it.
+- **Swipe up / down** on the wheel to move to the next / previous shelf. The old arc closes up and leaves, the new one fans in from below. The category row works too.
+- **Set wallpaper** is a dock: tap it and a panel rises out of the button (Home / Lock / Both on a fluid pill, plus Auto change). The button becomes *Apply*.
 - **Swipe** through the welcome flow instead of tapping Continue.
 
 ## Design language

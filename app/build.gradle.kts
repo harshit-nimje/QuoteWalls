@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.mood.wall"
     compileSdk = 35
-    defaultConfig { applicationId = "com.harshit.quotewalls"; minSdk = 26; targetSdk = 35; versionCode = 6; versionName = "1.5" }
+    defaultConfig { applicationId = "com.harshit.quotewalls"; minSdk = 26; targetSdk = 35; versionCode = 7; versionName = "1.6" }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
