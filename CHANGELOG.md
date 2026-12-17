@@ -2,6 +2,14 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.6 — build 8 — 2026-12-17
+
+### New
+- category arcs on vertical swipe, rising set-wallpaper dock, icon tools beside the name; drop filmstrip (02565a4)
+
+### Docs
+- readme (52df6fa)
+
 ## v1.5 — build 7 — 2026-12-17
 
 ### New
