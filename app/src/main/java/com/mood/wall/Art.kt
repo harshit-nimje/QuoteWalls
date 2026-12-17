@@ -9,12 +9,13 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.random.Random
 
 private fun face(ctx: Context, file: String, weight: Int): Typeface =
@@ -23,15 +24,28 @@ private fun face(ctx: Context, file: String, weight: Int): Typeface =
 private class Palette(val top: Int, val bottom: Int, val glow: Int)
 
 private fun palette(m: Mood) = when (m) {
-    Mood.CALM -> Palette(0xFF071114.toInt(), 0xFF123034.toInt(), 0xFF8FD6C9.toInt())
-    Mood.HOPE -> Palette(0xFF120C10.toInt(), 0xFF39202F.toInt(), 0xFFE9A07F.toInt())
-    Mood.COURAGE -> Palette(0xFF120809.toInt(), 0xFF3A1512.toInt(), 0xFFE2563F.toInt())
-    Mood.REFLECT -> Palette(0xFF08090F.toInt(), 0xFF1B2036.toInt(), 0xFFA9B0D6.toInt())
+    Mood.CALM -> Palette(0xFF06100F.toInt(), 0xFF102A2B.toInt(), 0xFF9BD9CB.toInt())
+    Mood.HOPE -> Palette(0xFF110B0E.toInt(), 0xFF33202C.toInt(), 0xFFEDAA86.toInt())
+    Mood.COURAGE -> Palette(0xFF120808.toInt(), 0xFF33120F.toInt(), 0xFFE4604A.toInt())
+    Mood.REFLECT -> Palette(0xFF07080D.toInt(), 0xFF191E33.toInt(), 0xFFADB4DA.toInt())
+}
+
+/** A blurred field: draw shapes on a full-size layer, then downscale and back up. Cheap, soft, filmic. */
+private fun soft(w: Int, h: Int, down: Int, block: (Canvas) -> Unit): Bitmap {
+    val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    block(Canvas(full))
+    val sw = max(1, w / down)
+    val sh = max(1, h / down)
+    val small = Bitmap.createScaledBitmap(full, sw, sh, true)
+    val out = Bitmap.createScaledBitmap(small, w, h, true)
+    if (full !== out) full.recycle()
+    if (small !== out && small !== full) small.recycle()
+    return out
 }
 
 /**
- * A quote poster: deep ground, one luminous focal point, a hairline rule,
- * then a big quiet serif. Text is bottom-anchored so the artwork breathes above it.
+ * A quote poster. Not a picture of something: a field of light, a breath of grain,
+ * and one line of type. Abstract enough to be a thought, quiet enough to live on a wall.
  */
 fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -39,126 +53,174 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     val r = Random(s.text.hashCode() * 31 + s.seed)
     val pal = palette(s.mood)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    val wf = w.toFloat()
+    val hf = h.toFloat()
 
-    // Ground: an off-axis gradient, never flat black.
-    p.shader = LinearGradient(0f, 0f, w * .45f, h.toFloat(), pal.top, pal.bottom, Shader.TileMode.CLAMP)
-    c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+    // Ground: a slow diagonal wash, never flat.
+    p.shader = LinearGradient(0f, 0f, wf * .4f, hf, pal.top, pal.bottom, Shader.TileMode.CLAMP)
+    c.drawRect(0f, 0f, wf, hf, p)
+    p.shader = null
 
-    fun bloom(x: Float, y: Float, rad: Float, alpha: Int, edge: Float = .55f) {
-        val e = edge.coerceIn(.02f, .98f)
-        val col = (pal.glow and 0x00FFFFFF) or (alpha shl 24)
-        p.shader = RadialGradient(
-            x, y, rad,
-            intArrayOf(col, (pal.glow and 0x00FFFFFF) or ((alpha / 3) shl 24), pal.glow and 0x00FFFFFF),
-            floatArrayOf(0f, e, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        c.drawCircle(x, y, rad, p)
-    }
+    fun alphaOf(a: Int) = (pal.glow and 0x00FFFFFF) or (a shl 24)
+    fun darkOf(a: Int) = (pal.top and 0x00FFFFFF) or (a shl 24)
 
-    fun line(alpha: Int) = (pal.glow and 0x00FFFFFF) or (alpha shl 24)
-
-    // The single focal light.
-    bloom(w * (.35f + .3f * r.nextFloat()), h * (.26f + .1f * r.nextFloat()), w * 1.15f, 78)
-
-    when (s.pattern) {
-        Pattern.WAVES -> {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = w * .0035f
-            repeat(4) { i ->
-                val y = h * (.30f + i * .105f)
-                p.shader = LinearGradient(0f, y, w.toFloat(), y, line(0), line(70 - i * 12), Shader.TileMode.CLAMP)
-                val path = Path().apply {
-                    moveTo(-w * .1f, y)
-                    cubicTo(w * .28f, y - h * .05f, w * .62f, y + h * .05f, w * 1.1f, y - h * .012f)
-                }
-                c.drawPath(path, p)
-            }
-            p.style = Paint.Style.FILL
-        }
-        Pattern.DEPTH -> {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = w * .0022f
-            val cx = w * .5f
-            val cy = h * .33f
-            for (i in 7 downTo 1) {
-                p.shader = null
-                p.color = line(10 + i * 4)
-                c.drawCircle(cx, cy, w * .1f * i, p)
-            }
-            bloom(cx, cy, w * .42f, 130, .8f)
-            p.style = Paint.Style.FILL
-        }
-        Pattern.BOKEH -> repeat(18) {
-            bloom(w * r.nextFloat(), h * (.05f + .55f * r.nextFloat()), w * (.04f + .16f * r.nextFloat()), 18 + r.nextInt(44))
-        }
-        Pattern.HORIZON -> {
-            val y = h * .42f
-            bloom(w * .5f, y, w * .95f, 150, .7f)
-            val mass = (pal.top and 0x00FFFFFF) or (200 shl 24)
-            p.shader = LinearGradient(
-                0f, y - h * .07f, 0f, h * .92f,
-                intArrayOf(0x00000000, mass, (pal.top and 0x00FFFFFF) or (245 shl 24)),
-                floatArrayOf(0f, .4f, 1f),
+    // The abstract field. Each form is a different way light behaves in memory.
+    val down = when (s.texture) { Texture.SOFT -> 9; Texture.HAZE -> 7; Texture.GRAIN -> 5; Texture.STOIC -> 4 }
+    val layer = soft(w, h, down) { lc ->
+        val lp = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun blob(x: Float, y: Float, rad: Float, a: Int, edge: Float = .5f) {
+            val e = edge.coerceIn(.02f, .98f)
+            lp.shader = RadialGradient(
+                x, y, rad,
+                intArrayOf(alphaOf(a), alphaOf(a / 3), (pal.glow and 0x00FFFFFF)),
+                floatArrayOf(0f, e, 1f),
                 Shader.TileMode.CLAMP,
             )
-            c.drawRect(0f, y - h * .07f, w.toFloat(), h.toFloat(), p)
-            p.shader = null
-            p.color = line(110)
-            c.drawRect(0f, y - w * .0018f, w.toFloat(), y + w * .0018f, p)
+            lc.drawCircle(x, y, rad, lp)
+            lp.shader = null
         }
-        Pattern.AURORA -> repeat(4) { i ->
-            val x = w * (.08f + .27f * i + .08f * r.nextFloat())
-            c.save()
-            c.rotate(-24f, x, h * .26f)
-            c.scale(.3f, 1f, x, h * .26f)
-            bloom(x, h * .26f, h * .3f, 76)
-            c.restore()
-        }
-        Pattern.PEAKS -> repeat(4) { i ->
-            val base = h * (.40f + i * .1f)
-            val path = Path().apply {
-                moveTo(-w * .05f, base)
-                for (k in 1..6) lineTo(w * k / 6f, base - h * (.03f + .07f * r.nextFloat()))
-                lineTo(w * 1.05f, h.toFloat())
-                lineTo(-w * .05f, h.toFloat())
-                close()
+
+        when (s.pattern) {
+            // water remembered, not water drawn: soft horizontal light
+            Pattern.WAVES -> repeat(8) { i ->
+                val y = hf * (.28f + i * .07f + r.nextFloat() * .02f)
+                val ry = hf * (.008f + .022f * r.nextFloat())
+                lp.color = alphaOf(13 + r.nextInt(15))
+                lc.drawOval(wf * -.1f, y - ry, wf * 1.1f, y + ry, lp)
             }
-            p.shader = null
-            p.color = (pal.top and 0x00FFFFFF) or ((46 + i * 30) shl 24)
-            c.drawPath(path, p)
-        }
-        Pattern.ECLIPSE -> {
-            bloom(w * .5f, h * .31f, w * .78f, 170, .45f)
-            p.shader = null
-            p.color = (pal.top and 0x00FFFFFF) or 0xF0000000.toInt()
-            c.drawCircle(w * .5f, h * .31f - w * .02f, w * .285f, p)
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = w * .0016f
-            p.color = line(90)
-            c.drawCircle(w * .5f, h * .31f - w * .02f, w * .285f, p)
-            p.style = Paint.Style.FILL
+            // something receding: quiet rings
+            Pattern.DEPTH -> {
+                val cx = wf * (.5f + .12f * (r.nextFloat() - .5f))
+                val cy = hf * .33f
+                lp.style = Paint.Style.STROKE
+                lp.strokeWidth = wf * .006f
+                for (i in 1..5) {
+                    lp.color = alphaOf(22 - i * 3)
+                    lc.drawCircle(cx, cy, wf * .085f * i, lp)
+                }
+                lp.style = Paint.Style.FILL
+                blob(cx, cy, wf * .55f, 34, .55f)
+            }
+            // dust in a sunbeam: small, drifting, unfocused
+            Pattern.BOKEH -> {
+                val tilt = r.nextFloat() * .3f
+                repeat(26) { i ->
+                    val t = i / 26f
+                    val x = wf * (.1f + .85f * r.nextFloat() + tilt * t) % wf
+                    val y = hf * (.05f + .6f * r.nextFloat())
+                    val rad = wf * (.008f + .045f * r.nextFloat() * r.nextFloat())
+                    lp.color = alphaOf(20 + r.nextInt(60))
+                    lc.drawCircle(x, y, rad, lp)
+                }
+            }
+            // a horizon you half remember
+            Pattern.HORIZON -> {
+                blob(wf * .5f, hf * .44f, wf * 1.0f, 80, .65f)
+                lp.shader = LinearGradient(
+                    0f, hf * .44f, 0f, hf,
+                    intArrayOf(0x00000000, darkOf(150), darkOf(230)),
+                    floatArrayOf(0f, .5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                lc.drawRect(0f, hf * .44f, wf, hf, lp)
+                lp.shader = null
+            }
+            // light through a curtain
+            Pattern.AURORA -> {
+                // light through a curtain: two broad diagonal washes, no geometry to read
+                lp.shader = LinearGradient(
+                    0f, 0f, wf * .85f, hf * .75f,
+                    intArrayOf(alphaOf(46), alphaOf(8), 0x00000000),
+                    floatArrayOf(0f, .5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                lc.drawRect(0f, 0f, wf, hf * .85f, lp)
+                lp.shader = LinearGradient(
+                    wf, hf * .1f, wf * .2f, hf * .8f,
+                    intArrayOf(0x00000000, alphaOf(22), 0x00000000),
+                    floatArrayOf(0f, .5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                lc.drawRect(0f, 0f, wf, hf * .85f, lp)
+                lp.shader = null
+            }
+            // massing shapes, softened to almost nothing
+            Pattern.PEAKS -> repeat(3) { i ->
+                val base = hf * (.52f + i * .12f)
+                val path = Path().apply {
+                    moveTo(-wf * .1f, base)
+                    for (k in 1..5) lineTo(wf * k / 5f, base - hf * (.02f + .05f * r.nextFloat()))
+                    lineTo(wf * 1.1f, hf)
+                    lineTo(-wf * .1f, hf)
+                    close()
+                }
+                lp.color = darkOf(60 + i * 30)
+                lc.drawPath(path, lp)
+            }
+            // the moon, remembered wrong — glow only; the disc is drawn sharp later
+            Pattern.ECLIPSE -> blob(wf * .5f, hf * .30f, wf * .92f, 86, .4f)
         }
     }
+    c.drawBitmap(layer, 0f, 0f, p)
+    layer.recycle()
 
-    // Vignette: pull the eye to the middle, settle the edges.
+    if (s.pattern == Pattern.ECLIPSE) {
+        val cx = wf * .5f
+        val cy = hf * .30f
+        val rad = wf * .25f
+        p.color = darkOf(250)
+        c.drawCircle(cx, cy, rad, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = wf * .0025f
+        p.color = alphaOf(70)
+        c.drawCircle(cx, cy, rad, p)
+        p.style = Paint.Style.FILL
+    }
+
+    // One small unblurred spark: the thing that stays in focus.
+    val sparkX = wf * (.3f + .4f * r.nextFloat())
+    val sparkY = hf * (.22f + .12f * r.nextFloat())
     p.shader = RadialGradient(
-        w * .5f, h * .42f, h * .82f,
+        sparkX, sparkY, wf * .16f,
+        intArrayOf(alphaOf(70), alphaOf(18), 0x00000000),
+        floatArrayOf(0f, .45f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    c.drawCircle(sparkX, sparkY, wf * .16f, p)
+    p.shader = null
+
+    // Split tone: warm light, cool shadow. Small enough to feel like film, not a filter.
+    p.shader = LinearGradient(
+        0f, 0f, wf, hf,
+        intArrayOf(alphaOf(20), 0x00000000, (pal.glow and 0x00FFFFFF) or (14 shl 24)),
+        floatArrayOf(0f, .55f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    c.drawRect(0f, 0f, wf, hf, p)
+    p.shader = null
+
+    // Vignette: settle the edges.
+    p.shader = RadialGradient(
+        wf * .5f, hf * .42f, hf * .82f,
         intArrayOf(0x00000000, 0x00000000, 0x99000000.toInt()),
         floatArrayOf(0f, .5f, 1f),
         Shader.TileMode.CLAMP,
     )
-    c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+    c.drawRect(0f, 0f, wf, hf, p)
 
-    // Top scrim: keeps the clock and status icons legible on any mood.
-    p.shader = LinearGradient(0f, 0f, 0f, h * .16f, 0x66000000, 0x00000000, Shader.TileMode.CLAMP)
-    c.drawRect(0f, 0f, w.toFloat(), h * .16f, p)
+    // Top scrim: keeps the clock legible.
+    p.shader = LinearGradient(0f, 0f, 0f, hf * .18f, 0x70000000, 0x00000000, Shader.TileMode.CLAMP)
+    c.drawRect(0f, 0f, wf, hf * .18f, p)
     p.shader = null
 
-    // Grain: keeps flat gradients from banding.
-    val strength = when (s.texture) { Texture.GRAIN -> 26; Texture.STOIC -> 19; Texture.HAZE -> 12; Texture.SOFT -> 7 }
+    // Grain: the memory texture.
+    val strength = when (s.texture) { Texture.GRAIN -> 24; Texture.STOIC -> 17; Texture.HAZE -> 11; Texture.SOFT -> 7 }
     val noise = IntArray(256 * 256) { val v = r.nextInt(256); Color.argb(strength, v, v, v) }
-    p.shader = BitmapShader(Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    p.shader = BitmapShader(
+        Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888),
+        Shader.TileMode.REPEAT,
+        Shader.TileMode.REPEAT,
+    )
     c.drawPaint(p)
     p.shader = null
 
@@ -184,7 +246,6 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
             .setIncludePad(false)
             .build()
 
-    // Autosize the quote to the widest size that still fits its box.
     var size = w * (if (s.text.length <= 45) .112f else .098f)
     var quote = layoutOf(paint(size, paper, serif, -.012f), s.text, box, 1.03f)
     val budget = h * .32f
@@ -205,25 +266,17 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     val ruleY = quoteY - gapRule
 
     p.shader = null
-    p.color = line(150)
+    p.color = alphaOf(150)
     c.drawRect(margin, ruleY, margin + w * .07f, ruleY + w * .0022f, p)
 
-    c.save()
-    c.translate(margin, quoteY)
-    quote.draw(c)
-    c.restore()
-
+    c.save(); c.translate(margin, quoteY); quote.draw(c); c.restore()
     if (s.author.isNotEmpty()) {
-        c.save()
-        c.translate(margin, authorY)
-        author.draw(c)
-        c.restore()
+        c.save(); c.translate(margin, authorY); author.draw(c); c.restore()
     }
-
-    c.save()
-    c.translate(margin, h * .925f)
-    mark.draw(c)
-    c.restore()
+    c.save(); c.translate(margin, h * .925f); mark.draw(c); c.restore()
 
     return bmp
 }
+
+/** Thumbnail-sized render, cheap enough for a filmstrip. */
+fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)

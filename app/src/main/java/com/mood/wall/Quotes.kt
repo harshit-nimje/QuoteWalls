@@ -4,6 +4,18 @@ enum class Mood { CALM, HOPE, COURAGE, REFLECT }      // colour
 enum class Pattern { WAVES, DEPTH, BOKEH, HORIZON, AURORA, PEAKS, ECLIPSE }
 enum class Texture { GRAIN, HAZE, SOFT, STOIC }       // texture
 
+/** The wall's shelves. Derived from mood, so custom quotes land somewhere sensible. */
+enum class Category(val label: String) { All("All"), Still("Still"), Brave("Brave"), Recall("Recall"), Hope("Hope") }
+
+fun categoryOf(m: Mood): Category = when (m) {
+    Mood.CALM -> Category.Still
+    Mood.COURAGE -> Category.Brave
+    Mood.REFLECT -> Category.Recall
+    Mood.HOPE -> Category.Hope
+}
+
+fun Spec.category() = categoryOf(mood)
+
 data class Spec(val text: String, val author: String, val mood: Mood, val pattern: Pattern, val texture: Texture, val seed: Int = 0) {
     fun encode() = listOf(text.replace("|", " "), author, mood, pattern, texture, seed).joinToString("|")
 }

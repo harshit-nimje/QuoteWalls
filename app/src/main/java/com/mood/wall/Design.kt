@@ -33,6 +33,14 @@ fun accentOf(m: Mood): Color = when (m) {
     Mood.REFLECT -> Color(0xFF9AA3D6)
 }
 
+fun accentOf(c: Category): Color = when (c) {
+    Category.All -> Color(0xFFF5F1E9)
+    Category.Still -> accentOf(Mood.CALM)
+    Category.Brave -> accentOf(Mood.COURAGE)
+    Category.Recall -> accentOf(Mood.REFLECT)
+    Category.Hope -> accentOf(Mood.HOPE)
+}
+
 /** Type: a huge quiet serif for voice, tiny tracked caps for chrome. */
 class TypeScale(private val serif: FontFamily, private val sans: FontFamily) {
 
