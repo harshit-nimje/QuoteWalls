@@ -28,7 +28,7 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 
 | | |
 |---|---|
-| **Discover** | A shelf of quotes, tiered: category → poster pager → filmstrip. Today's quote opens first. |
+| **Discover** | A shelf of quotes, tiered: category → full-bleed poster pager → filmstrip. Today's quote opens first. |
 | **Create** | Type your own line. Mood, form and texture are inferred, then editable. |
 | **Saved** | Double-tap any poster to keep it. Saved walls get their own pager. |
 | **Set** | Home, lock, or both. One tap, with a soft flash to confirm. |
@@ -44,6 +44,10 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 - **Swipe** through the welcome flow instead of tapping Continue.
 
 ## Design language
+
+The poster runs full-bleed behind the status bar; the chrome floats over it on a scrim, so the
+screen *is* the wallpaper rather than a preview of one. Every interactive element is at least
+48dp tall.
 
 The whole app follows four rules:
 
@@ -65,6 +69,16 @@ ground gradient → soft light field (blurred layer) → focus spark
 → split tone → vignette → top scrim → grain → type block
 ```
 
+Three things vary per quote, so no two walls read the same:
+
+1. **Composition** — `LOWER` (bottom-anchored, left), `CENTER` (block centred, kicker above the
+   rule), `RAIL` (small type in a narrow left column, most of the wall left empty). Chosen from
+   the quote's own hash, so it is stable.
+2. **Palette** — each render nudges the mood hue a few degrees toward warm or cool. Two `COURAGE`
+   quotes are related, not identical.
+3. **Light** — ten ways for light to behave, plus a seeded spark position, count of forms, rule
+   length and grain strength.
+
 The soft fields are drawn on a full-size layer, downscaled and upscaled again, which gives a real
 optical blur for the cost of two bitmap scales. Blur strength is tied to the texture.
 
@@ -77,10 +91,13 @@ optical blur for the cost of two bitmap scales. Blur strength is tied to the tex
 | `AURORA` | light through a curtain |
 | `PEAKS` | massing shapes, softened to almost nothing |
 | `ECLIPSE` | the moon, remembered wrong |
+| `SILK` | long diagonal streaks, cloth held to a window |
+| `BLOOM` | one huge bloom bleeding in from a corner |
+| `ASH` | soft layers settling at the bottom |
 
-Type is set bottom-anchored: a hairline rule, the quote at the largest size that fits its box,
-the author in tracked caps, and a `QUOTEWALLS` mark at the foot. The top third is left empty
-because that is where the clock lives.
+Type is set to the largest size that fits its box, with a hairline rule above it, the author in
+tracked caps, an optional category kicker, and a `QUOTEWALLS` mark at the foot. In `LOWER` the top
+third is left empty because that is where the clock lives.
 
 Renders are deterministic — `Random(text.hashCode() * 31 + seed)` — so the same quote and seed
 always produce the same wall. Remix bumps the seed.

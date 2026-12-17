@@ -15,7 +15,6 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.random.Random
 
 private fun face(ctx: Context, file: String, weight: Int): Typeface =
@@ -30,7 +29,32 @@ private fun palette(m: Mood) = when (m) {
     Mood.REFLECT -> Palette(0xFF07080D.toInt(), 0xFF191E33.toInt(), 0xFFADB4DA.toInt())
 }
 
-/** A blurred field: draw shapes on a full-size layer, then downscale and back up. Cheap, soft, filmic. */
+/** Where the type sits. Three compositions, so no two walls read the same. */
+private enum class Composition { LOWER, CENTER, RAIL }
+
+private fun channel(c: Int, shift: Int) = (c shr shift) and 0xFF
+
+private fun mix(a: Int, b: Int, t: Float): Int {
+    val k = t.coerceIn(0f, 1f)
+    fun m(sh: Int) = (channel(a, sh) * (1 - k) + channel(b, sh) * k).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (m(16) shl 16) or (m(8) shl 8) or m(0)
+}
+
+/** Every wall is nudged a few degrees off the mood, so two quotes of one mood are never twins. */
+private fun jittered(p: Palette, r: Random): Palette {
+    val warm = 0xFFFFE2C4.toInt()
+    val cool = 0xFFC9DCFF.toInt()
+    val t = r.nextFloat()
+    val target = if (r.nextBoolean()) warm else cool
+    val amount = .05f + .13f * t
+    return Palette(
+        mix(p.top, target, amount * .25f),
+        mix(p.bottom, target, amount * .5f),
+        mix(p.glow, target, amount),
+    )
+}
+
+/** A blurred field: draw shapes on a full-size layer, then downscale and back up. Cheap and filmic. */
 private fun soft(w: Int, h: Int, down: Int, block: (Canvas) -> Unit): Bitmap {
     val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     block(Canvas(full))
@@ -44,14 +68,15 @@ private fun soft(w: Int, h: Int, down: Int, block: (Canvas) -> Unit): Bitmap {
 }
 
 /**
- * A quote poster. Not a picture of something: a field of light, a breath of grain,
- * and one line of type. Abstract enough to be a thought, quiet enough to live on a wall.
+ * A quote poster. A field of light, a breath of grain, one line of type.
+ * Composition is picked from the quote itself: three layouts, ten ways for light to behave,
+ * a palette nudged off the mood. Deterministic, so a wall never changes under you.
  */
 fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val r = Random(s.text.hashCode() * 31 + s.seed)
-    val pal = palette(s.mood)
+    val pal = jittered(palette(s.mood), r)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val wf = w.toFloat()
     val hf = h.toFloat()
@@ -81,32 +106,32 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
         }
 
         when (s.pattern) {
-            // water remembered, not water drawn: soft horizontal light
-            Pattern.WAVES -> repeat(8) { i ->
-                val y = hf * (.28f + i * .07f + r.nextFloat() * .02f)
+            // water remembered, not water drawn
+            Pattern.WAVES -> repeat(6 + r.nextInt(4)) { i ->
+                val y = hf * (.24f + i * .065f + r.nextFloat() * .02f)
                 val ry = hf * (.008f + .022f * r.nextFloat())
-                lp.color = alphaOf(13 + r.nextInt(15))
+                lp.color = alphaOf(12 + r.nextInt(16))
                 lc.drawOval(wf * -.1f, y - ry, wf * 1.1f, y + ry, lp)
             }
-            // something receding: quiet rings
+            // something receding
             Pattern.DEPTH -> {
                 val cx = wf * (.5f + .12f * (r.nextFloat() - .5f))
-                val cy = hf * .33f
+                val cy = hf * (.3f + .08f * r.nextFloat())
                 lp.style = Paint.Style.STROKE
                 lp.strokeWidth = wf * .006f
-                for (i in 1..5) {
-                    lp.color = alphaOf(22 - i * 3)
+                for (i in 1..4 + r.nextInt(3)) {
+                    lp.color = alphaOf(24 - i * 3)
                     lc.drawCircle(cx, cy, wf * .085f * i, lp)
                 }
                 lp.style = Paint.Style.FILL
                 blob(cx, cy, wf * .55f, 34, .55f)
             }
-            // dust in a sunbeam: small, drifting, unfocused
+            // dust in a sunbeam
             Pattern.BOKEH -> {
                 val tilt = r.nextFloat() * .3f
-                repeat(26) { i ->
+                repeat(18 + r.nextInt(16)) { i ->
                     val t = i / 26f
-                    val x = wf * (.1f + .85f * r.nextFloat() + tilt * t) % wf
+                    val x = (wf * (.1f + .85f * r.nextFloat() + tilt * t)) % wf
                     val y = hf * (.05f + .6f * r.nextFloat())
                     val rad = wf * (.008f + .045f * r.nextFloat() * r.nextFloat())
                     lp.color = alphaOf(20 + r.nextInt(60))
@@ -115,19 +140,19 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
             }
             // a horizon you half remember
             Pattern.HORIZON -> {
-                blob(wf * .5f, hf * .44f, wf * 1.0f, 80, .65f)
+                val y = hf * (.38f + .12f * r.nextFloat())
+                blob(wf * .5f, y, wf * 1.0f, 80, .65f)
                 lp.shader = LinearGradient(
-                    0f, hf * .44f, 0f, hf,
+                    0f, y, 0f, hf,
                     intArrayOf(0x00000000, darkOf(150), darkOf(230)),
                     floatArrayOf(0f, .5f, 1f),
                     Shader.TileMode.CLAMP,
                 )
-                lc.drawRect(0f, hf * .44f, wf, hf, lp)
+                lc.drawRect(0f, y, wf, hf, lp)
                 lp.shader = null
             }
             // light through a curtain
             Pattern.AURORA -> {
-                // light through a curtain: two broad diagonal washes, no geometry to read
                 lp.shader = LinearGradient(
                     0f, 0f, wf * .85f, hf * .75f,
                     intArrayOf(alphaOf(46), alphaOf(8), 0x00000000),
@@ -158,7 +183,32 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
                 lc.drawPath(path, lp)
             }
             // the moon, remembered wrong — glow only; the disc is drawn sharp later
-            Pattern.ECLIPSE -> blob(wf * .5f, hf * .30f, wf * .92f, 86, .4f)
+            Pattern.ECLIPSE -> blob(wf * .5f, hf * .3f, wf * .92f, 86, .4f)
+            // long diagonal streaks: silk held up to a window
+            Pattern.SILK -> repeat(4 + r.nextInt(3)) { i ->
+                lc.save()
+                lc.rotate(-24f + 10f * r.nextFloat(), wf * .5f, hf * .5f)
+                val y = hf * (.1f + .17f * i + .05f * r.nextFloat())
+                lp.color = alphaOf(9 + r.nextInt(14))
+                lc.drawRect(-wf * .4f, y, wf * 1.4f, y + hf * (.03f + .05f * r.nextFloat()), lp)
+                lc.restore()
+            }
+            // one huge bloom bleeding in from a corner
+            Pattern.BLOOM -> {
+                val cx = wf * (if (r.nextBoolean()) .08f else .92f)
+                val cy = hf * (.06f + .1f * r.nextFloat())
+                blob(cx, cy, wf * 1.25f, 74, .32f)
+                blob(cx, cy, wf * .55f, 46, .7f)
+            }
+            // ash: soft layers settling at the bottom
+            Pattern.ASH -> {
+                blob(wf * (.25f + .5f * r.nextFloat()), hf * .18f, wf * .95f, 52, .5f)
+                repeat(4) { i ->
+                    val y = hf * (.5f + i * .11f)
+                    lp.color = darkOf(50 + i * 34)
+                    lc.drawOval(-wf * .2f, y - hf * .12f, wf * 1.2f, y + hf * .16f, lp)
+                }
+            }
         }
     }
     c.drawBitmap(layer, 0f, 0f, p)
@@ -166,7 +216,7 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
 
     if (s.pattern == Pattern.ECLIPSE) {
         val cx = wf * .5f
-        val cy = hf * .30f
+        val cy = hf * .3f
         val rad = wf * .25f
         p.color = darkOf(250)
         c.drawCircle(cx, cy, rad, p)
@@ -178,18 +228,18 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     }
 
     // One small unblurred spark: the thing that stays in focus.
-    val sparkX = wf * (.3f + .4f * r.nextFloat())
-    val sparkY = hf * (.22f + .12f * r.nextFloat())
+    val sparkX = wf * (.22f + .56f * r.nextFloat())
+    val sparkY = hf * (.18f + .16f * r.nextFloat())
     p.shader = RadialGradient(
-        sparkX, sparkY, wf * .16f,
+        sparkX, sparkY, wf * (.1f + .08f * r.nextFloat()),
         intArrayOf(alphaOf(70), alphaOf(18), 0x00000000),
         floatArrayOf(0f, .45f, 1f),
         Shader.TileMode.CLAMP,
     )
-    c.drawCircle(sparkX, sparkY, wf * .16f, p)
+    c.drawCircle(sparkX, sparkY, wf * .18f, p)
     p.shader = null
 
-    // Split tone: warm light, cool shadow. Small enough to feel like film, not a filter.
+    // Split tone: warm light, cool shadow.
     p.shader = LinearGradient(
         0f, 0f, wf, hf,
         intArrayOf(alphaOf(20), 0x00000000, (pal.glow and 0x00FFFFFF) or (14 shl 24)),
@@ -199,7 +249,7 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     c.drawRect(0f, 0f, wf, hf, p)
     p.shader = null
 
-    // Vignette: settle the edges.
+    // Vignette
     p.shader = RadialGradient(
         wf * .5f, hf * .42f, hf * .82f,
         intArrayOf(0x00000000, 0x00000000, 0x99000000.toInt()),
@@ -213,7 +263,7 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     c.drawRect(0f, 0f, wf, hf * .18f, p)
     p.shader = null
 
-    // Grain: the memory texture.
+    // Grain
     val strength = when (s.texture) { Texture.GRAIN -> 24; Texture.STOIC -> 17; Texture.HAZE -> 11; Texture.SOFT -> 7 }
     val noise = IntArray(256 * 256) { val v = r.nextInt(256); Color.argb(strength, v, v, v) }
     p.shader = BitmapShader(
@@ -224,11 +274,13 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     c.drawPaint(p)
     p.shader = null
 
-    // --- Type ---
-    val margin = w * .115f
-    val box = (w - margin * 2f).toInt()
+    // --- Type: three compositions, chosen from the quote ---
+    val long = s.text.length > 78
+    val pick = (s.text.hashCode() * 31 + s.seed).let { (if (it < 0) -it else it) % (if (long) 2 else 3) }
+    val comp = when (pick) { 0 -> Composition.LOWER; 1 -> Composition.CENTER; else -> Composition.RAIL }
+
     val paper = 0xFFF7F3EC.toInt()
-    val serif = face(ctx, "quote.ttf", if (s.text.length > 70) 500 else 600)
+    val serif = face(ctx, "quote.ttf", if (long) 500 else 600)
     val sans = face(ctx, "sans.ttf", 600)
 
     fun paint(size: Float, color: Int, type: Typeface, track: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -239,41 +291,71 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
         setShadowLayer(size * .5f, 0f, size * .02f, 0x55000000)
     }
 
-    fun layoutOf(tp: TextPaint, str: String, width: Int, leading: Float) =
+    fun layoutOf(tp: TextPaint, str: String, width: Int, leading: Float, align: Layout.Alignment) =
         StaticLayout.Builder.obtain(str, 0, str.length, tp, width)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setAlignment(align)
             .setLineSpacing(0f, leading)
             .setIncludePad(false)
             .build()
 
-    var size = w * (if (s.text.length <= 45) .112f else .098f)
-    var quote = layoutOf(paint(size, paper, serif, -.012f), s.text, box, 1.03f)
-    val budget = h * .32f
-    while (quote.height > budget && size > w * .042f) {
+    val box: Int
+    val left: Float
+    val maxSize: Float
+    val align: Layout.Alignment
+    val bottomAnchor: Float
+    when (comp) {
+        Composition.LOWER -> {
+            box = (w * .77f).toInt(); left = w * .115f; maxSize = w * (if (long) .098f else .112f)
+            align = Layout.Alignment.ALIGN_NORMAL; bottomAnchor = h * .845f
+        }
+        Composition.CENTER -> {
+            box = (w * .8f).toInt(); left = (w - box) / 2f; maxSize = w * (if (long) .092f else .104f)
+            align = Layout.Alignment.ALIGN_CENTER; bottomAnchor = h * .66f
+        }
+        else -> {
+            box = (w * .6f).toInt(); left = w * .14f; maxSize = w * .072f
+            align = Layout.Alignment.ALIGN_NORMAL; bottomAnchor = h * .80f
+        }
+    }
+
+    var size = maxSize
+    var quote = layoutOf(paint(size, paper, serif, -.012f), s.text, box, 1.03f, align)
+    val budget = h * (if (comp == Composition.RAIL) .4f else .32f)
+    while (quote.height > budget && size > w * .038f) {
         size *= .94f
-        quote = layoutOf(paint(size, paper, serif, -.012f), s.text, box, 1.03f)
+        quote = layoutOf(paint(size, paper, serif, -.012f), s.text, box, 1.03f, align)
     }
 
     val authorTp = paint(w * .0205f, (paper and 0x00FFFFFF) or 0xA0000000.toInt(), sans, .34f)
-    val author = layoutOf(authorTp, s.author.uppercase(), box, 1.2f)
+    val author = layoutOf(authorTp, s.author.uppercase(), box, 1.2f, align)
+    val kickerTp = paint(w * .0135f, (paper and 0x00FFFFFF) or 0x66000000.toInt(), sans, .42f)
+    val kicker = if (comp == Composition.LOWER) null else layoutOf(kickerTp, s.category().label.uppercase(), box, 1.2f, align)
     val markTp = paint(w * .0135f, (paper and 0x00FFFFFF) or 0x55000000.toInt(), sans, .42f)
-    val mark = layoutOf(markTp, "QUOTEWALLS", box, 1.2f)
+    val mark = layoutOf(markTp, "QUOTEWALLS", box, 1.2f, Layout.Alignment.ALIGN_NORMAL)
 
     val gapRule = w * .05f
     val gapAuthor = w * .045f
-    val authorY = h * .845f - author.height
+    val kickerGap = if (kicker != null) w * .045f + kicker.height.toFloat() else 0f
+    val blockH = author.height + gapAuthor + quote.height + gapRule + kickerGap
+    val blockBottom = if (comp == Composition.CENTER) h * .52f + blockH / 2 else bottomAnchor
+    val authorY = blockBottom - author.height.toFloat()
     val quoteY = authorY - gapAuthor - quote.height
     val ruleY = quoteY - gapRule
+    val kickerY = ruleY - kickerGap
+
+    val ruleW = w * (.055f + .04f * r.nextFloat())
+    val ruleX = if (comp == Composition.CENTER) (w - ruleW) / 2f else left
 
     p.shader = null
     p.color = alphaOf(150)
-    c.drawRect(margin, ruleY, margin + w * .07f, ruleY + w * .0022f, p)
+    c.drawRect(ruleX, ruleY, ruleX + ruleW, ruleY + w * .0022f, p)
 
-    c.save(); c.translate(margin, quoteY); quote.draw(c); c.restore()
-    if (s.author.isNotEmpty()) {
-        c.save(); c.translate(margin, authorY); author.draw(c); c.restore()
-    }
-    c.save(); c.translate(margin, h * .925f); mark.draw(c); c.restore()
+    kicker?.let { c.save(); c.translate(left, kickerY); it.draw(c); c.restore() }
+    c.save(); c.translate(left, quoteY); quote.draw(c); c.restore()
+    if (s.author.isNotEmpty()) { c.save(); c.translate(left, authorY); author.draw(c); c.restore() }
+
+    val markX = if (comp == Composition.CENTER) (w - box) / 2f + w * .01f else left
+    c.save(); c.translate(markX, h * .925f); mark.draw(c); c.restore()
 
     return bmp
 }

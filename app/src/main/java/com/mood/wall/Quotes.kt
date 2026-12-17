@@ -1,7 +1,7 @@
 package com.mood.wall
 
 enum class Mood { CALM, HOPE, COURAGE, REFLECT }      // colour
-enum class Pattern { WAVES, DEPTH, BOKEH, HORIZON, AURORA, PEAKS, ECLIPSE }
+enum class Pattern { WAVES, DEPTH, BOKEH, HORIZON, AURORA, PEAKS, ECLIPSE, SILK, BLOOM, ASH }
 enum class Texture { GRAIN, HAZE, SOFT, STOIC }       // texture
 
 /** The wall's shelves. Derived from mood, so custom quotes land somewhere sensible. */

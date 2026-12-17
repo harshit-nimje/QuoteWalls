@@ -54,13 +54,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -86,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +97,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -187,9 +190,9 @@ class MainActivity : ComponentActivity() {
 private enum class Pane(val label: String) { Discover("Discover"), Create("Create"), Saved("Saved") }
 private enum class Sheet { None, Auto, Style }
 
-private const val HERO = 0.4615f // 9 : 19.5
 private val Ease = CubicBezierEasing(.22f, .61f, .24f, 1f)
-private val heroShape = RoundedCornerShape(26.dp)
+private val heroShape = RoundedCornerShape(2.dp)
+private const val TOUCH = 48
 
 @Composable
 fun QuoteWallsApp() {
@@ -234,9 +237,9 @@ private fun Welcome(onDone: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Ink.canvas)) {
         Backdrop(quotes[2])
 
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 26.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("QuoteWalls", style = t.display(18f, FontWeight.W600), color = Ink.paper)
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp)) {
+            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("QuoteWalls", style = t.display(20f, FontWeight.W600), color = Ink.paper)
                 Spacer(Modifier.weight(1f))
                 TextAction("Skip") { finish() }
             }
@@ -244,25 +247,25 @@ private fun Welcome(onDone: () -> Unit) {
             HorizontalPager(state = pager, modifier = Modifier.weight(1f), pageSpacing = 24.dp) { page ->
                 when (page) {
                     0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                        Text("A wall that\nthinks with you.", style = t.display(40f, FontWeight.W500), color = Ink.paper)
-                        Spacer(Modifier.height(18.dp))
+                        Text("A wall that\nthinks with you.", style = t.display(42f, FontWeight.W500), color = Ink.paper)
+                        Spacer(Modifier.height(20.dp))
                         Text(
                             "Quotes as posters. No feeds, no noise — one line of type on a field of light, changed on your rhythm.",
-                            style = t.body(13f),
+                            style = t.body(13.5f),
                             color = Ink.muted,
                         )
                     }
                     1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                        Text("What shall\nwe call you?", style = t.display(34f), color = Ink.paper)
-                        Spacer(Modifier.height(26.dp))
-                        UnderlineField(name, { name = it }, "Your name", size = 24f)
+                        Text("What shall\nwe call you?", style = t.display(36f), color = Ink.paper)
+                        Spacer(Modifier.height(28.dp))
+                        UnderlineField(name, { name = it }, "Your name", size = 26f)
                         Spacer(Modifier.height(14.dp))
                         Text("Only used to greet you. Nothing leaves this phone.", style = t.label(8.5f, track = .16f), color = Ink.muted)
                     }
                     else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                        Text("Keep it\nsomewhere?", style = t.display(34f), color = Ink.paper)
-                        Spacer(Modifier.height(26.dp))
-                        UnderlineField(email, { email = it }, "Email (optional)", size = 22f, keyboard = KeyboardType.Email)
+                        Text("Keep it\nsomewhere?", style = t.display(36f), color = Ink.paper)
+                        Spacer(Modifier.height(28.dp))
+                        UnderlineField(email, { email = it }, "Email (optional)", size = 24f, keyboard = KeyboardType.Email)
                         Spacer(Modifier.height(14.dp))
                         Text(
                             "Optional, and stored on this device only. Cloud sync needs an account service — not wired yet.",
@@ -273,10 +276,10 @@ private fun Welcome(onDone: () -> Unit) {
                 }
             }
 
-            Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.padding(vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(3) { i ->
                     val on = i == pager.currentPage
-                    val w by animateDpAsState(if (on) 18.dp else 5.dp, tween(420, easing = Ease), label = "dot")
+                    val w by animateDpAsState(if (on) 20.dp else 5.dp, tween(420, easing = Ease), label = "dot")
                     Box(Modifier.width(w).height(2.dp).background(if (on) Ink.paper else Ink.hairline, CircleShape))
                 }
             }
@@ -285,7 +288,7 @@ private fun Welcome(onDone: () -> Unit) {
             PrimaryButton(if (last) "Begin" else "Continue", enabled = pager.currentPage != 1 || name.isNotBlank()) {
                 if (last) finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
         }
     }
 }
@@ -296,7 +299,7 @@ private fun Backdrop(s: Spec, alpha: Float = .45f) {
     val bmp by produceState<ImageBitmap?>(null, s) {
         value = withContext(Dispatchers.Default) { render(ctx, s, 720, 1560).asImageBitmap() }
     }
-    bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = alpha) }
+    bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter, alpha = alpha) }
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(
@@ -328,12 +331,21 @@ fun Home(onEditProfile: () -> Unit) {
     var custom by remember { mutableStateOf<Spec?>(null) }
     var sheet by remember { mutableStateOf(Sheet.None) }
     var note by remember { mutableStateOf<String?>(null) }
+    var pageNo by remember { mutableIntStateOf(0) }
     val flash = remember { Animatable(0f) }
 
     val pool = remember(cat) { if (cat == Category.All) quotes else quotes.filter { it.category() == cat } }
+    val poolState = rememberUpdatedState(pool)
+    val pager = rememberPagerState(initialPage = (slot(24) % pool.size.coerceAtLeast(1)).toInt()) { poolState.value.size }
+    LaunchedEffect(cat) { pager.scrollToPage(0) }
     val shown = base?.let { if (remix == 0) it else it.copy(seed = it.seed + remix) }
     val isSaved = shown != null && saved.any { it.encode() == shown.encode() }
     val who = p.getString("name", "").orEmpty().ifBlank { "Guest" }
+    val total = when (pane) {
+        Pane.Saved -> saved.size
+        Pane.Create -> 1
+        Pane.Discover -> pool.size
+    }
 
     fun say(m: String) {
         note = m
@@ -374,77 +386,104 @@ fun Home(onEditProfile: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Ink.canvas)) {
         AmbientGlow(shown?.mood ?: Mood.REFLECT)
 
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 22.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("QuoteWalls", style = t.display(19f, FontWeight.W600), color = Ink.paper)
-                    Text("for $who".uppercase(), style = t.label(7.5f, track = .3f), color = Ink.muted.copy(alpha = .7f))
-                }
-                Spacer(Modifier.weight(1f))
-                GhostPill(if (every == 0L) "Auto off" else "Auto ${every}h") { sheet = Sheet.Auto }
-            }
-
-            Hairline()
-            Tabs(pane) { pane = it; remix = 0; if (it == Pane.Create) base = custom }
-
+        Column(Modifier.fillMaxSize()) {
+            // The poster runs full-bleed behind the status bar; chrome floats over it.
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
                     targetState = pane,
                     transitionSpec = {
-                        (fadeIn(tween(460, easing = Ease)) + scaleIn(tween(460, easing = Ease), initialScale = .985f))
-                            .togetherWith(fadeOut(tween(220)))
+                        (fadeIn(tween(520, easing = Ease)) + scaleIn(tween(620, easing = Ease), initialScale = .97f))
+                            .togetherWith(fadeOut(tween(240)))
                     },
                     label = "pane",
                 ) { tb ->
                     when (tb) {
-                        Pane.Discover -> key(cat) {
-                            DiscoverPane(
-                                pool = pool,
-                                start = (slot(24) % pool.size.coerceAtLeast(1)).toInt(),
-                                remix = remix,
-                                cat = cat,
-                                onCat = { cat = it; remix = 0 },
-                                onSpec = { base = it },
-                                onSave = { toggleSave() },
-                            )
-                        }
+                        Pane.Discover -> DiscoverPane(
+                            pager = pager,
+                            pool = pool,
+                            remix = remix,
+                            onSpec = { base = it },
+                            onSave = { toggleSave() },
+                            onPage = { pageNo = it },
+                        )
                         Pane.Saved -> if (saved.isEmpty()) EmptySaved() else key(saved.size) {
-                            QuotePager(saved, 0, remix, onSpec = { base = it }, onSave = { toggleSave() })
+                            QuotePager(saved, 0, remix, onSpec = { base = it }, onSave = { toggleSave() }, onPage = { pageNo = it })
                         }
                         Pane.Create -> SingleHero(custom) { base = it }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            if (pane == Pane.Create) {
-                CreateField(input) {
-                    input = it
-                    custom = if (it.isBlank()) null else analyze(it)
-                    base = custom
-                }
-                Spacer(Modifier.height(12.dp))
-                MetaRow(shown, onEdit = { sheet = Sheet.Style })
-                Spacer(Modifier.height(16.dp))
-                PrimaryButton("Set wallpaper", shown != null) { setWallpaper() }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    TextAction("Style") { sheet = Sheet.Style }
-                    TextAction("Save", isSaved) { toggleSave() }
-                }
-            } else {
-                MetaRow(shown)
-                Spacer(Modifier.height(14.dp))
-                PrimaryButton("Set wallpaper", shown != null) { setWallpaper() }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    TextAction("Remix") { remix++ }
-                    TextAction("Save", isSaved) { toggleSave() }
-                    TextAction("Export") { export() }
+            BottomChrome {
+                when (pane) {
+                    Pane.Create -> {
+                        CreateField(input) {
+                            input = it
+                            custom = if (it.isBlank()) null else analyze(it)
+                            base = custom
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        MetaRow(shown, onEdit = { sheet = Sheet.Style })
+                        Spacer(Modifier.height(16.dp))
+                        PrimaryButton("Set wallpaper", shown != null) { setWallpaper() }
+                        Spacer(Modifier.height(2.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction("Style") { sheet = Sheet.Style }
+                            TextAction("Save", isSaved) { toggleSave() }
+                        }
+                    }
+                    else -> {
+                        if (pane == Pane.Discover) {
+                            CategoryRow(cat) { cat = it; remix = 0 }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { MetaRow(shown) }
+                            Text(
+                                pageNo.toString().padStart(2, '0'),
+                                style = t.display(15f),
+                                color = Ink.paper.copy(alpha = .8f),
+                            )
+                            Text(
+                                " / $total",
+                                style = t.label(8.5f, track = .18f),
+                                color = Ink.muted.copy(alpha = .7f),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (pane == Pane.Discover) {
+                            Filmstrip(pool, pageNo) { i -> scope.launch { pager.animateScrollToPage(i) } }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        PrimaryButton("Set wallpaper", shown != null) { setWallpaper() }
+                        Spacer(Modifier.height(2.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction("Remix") { remix++ }
+                            TextAction("Save", isSaved) { toggleSave() }
+                            TextAction("Export") { export() }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+        }
+
+        // Top chrome, floating over the art.
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(190.dp).background(
+                Brush.verticalGradient(
+                    listOf(Ink.canvas.copy(alpha = .92f), Ink.canvas.copy(alpha = .55f), Color.Transparent)
+                )
+            )
+        )
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("QuoteWalls", style = t.display(22f, FontWeight.W600), color = Ink.paper)
+                    Text("for $who".uppercase(), style = t.label(7.5f, track = .3f), color = Ink.muted.copy(alpha = .8f))
+                }
+                Spacer(Modifier.weight(1f))
+                GhostPill(if (every == 0L) "Auto off" else "Auto ${every}h") { sheet = Sheet.Auto }
+            }
+            Tabs(pane) { pane = it; remix = 0; pageNo = 0; if (it == Pane.Create) base = custom }
         }
 
         if (flash.value > .001f) {
@@ -456,7 +495,7 @@ fun Home(onEditProfile: () -> Unit) {
                 note ?: "",
                 style = t.label(9f, track = .26f),
                 color = Ink.canvas,
-                modifier = Modifier.padding(bottom = 84.dp).background(Ink.paper, CircleShape).padding(horizontal = 16.dp, vertical = 9.dp),
+                modifier = Modifier.padding(bottom = 250.dp).background(Ink.paper, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
     }
@@ -471,56 +510,83 @@ fun Home(onEditProfile: () -> Unit) {
     if (sheet == Sheet.Style) StyleSheet(shown, onPick = { custom = it; base = it }, onClose = { sheet = Sheet.None })
 }
 
+/** The bottom band: a scrim, then whatever the pane needs. */
+@Composable
+private fun BottomChrome(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Ink.canvas.copy(alpha = .88f), Ink.canvas)
+                )
+            )
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
+        content = content,
+    )
+}
+
 // ---------------------------------------------------------------- discover
 
 @Composable
 private fun DiscoverPane(
+    pager: PagerState,
     pool: List<Spec>,
-    start: Int,
     remix: Int,
-    cat: Category,
-    onCat: (Category) -> Unit,
     onSpec: (Spec) -> Unit,
     onSave: () -> Unit,
+    onPage: (Int) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val pager = rememberPagerState(initialPage = start.coerceIn(0, (pool.size - 1).coerceAtLeast(0))) { pool.size }
     LaunchedEffect(pager.currentPage, remix) {
+        onPage(pager.currentPage)
         pool.getOrNull(pager.currentPage)?.let { onSpec(if (remix == 0) it else it.copy(seed = it.seed + remix)) }
     }
-
-    Column(Modifier.fillMaxSize()) {
-        CategoryRow(cat, onCat)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            HeroPager(pool, pager, remix, onSave)
-        }
-        Filmstrip(pool, pager.currentPage) { target ->
-            scope.launch { pager.animateScrollToPage(target) }
-        }
-        Spacer(Modifier.height(6.dp))
+    HorizontalPager(
+        state = pager,
+        pageSpacing = 10.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) { page ->
+        val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
+        val s = pool.getOrNull(page) ?: return@HorizontalPager
+        val spec = if (remix == 0) s else s.copy(seed = s.seed + remix)
+        Hero(
+            spec,
+            Modifier.fillMaxSize().graphicsLayer {
+                val k = (1f - off.absoluteValue).coerceIn(0f, 1f)
+                val sc = .96f + .04f * k
+                scaleX = sc
+                scaleY = sc
+                alpha = .25f + .75f * k
+            },
+            parallax = off * 30f,
+            onDoubleTap = onSave,
+        )
     }
 }
 
 @Composable
 private fun CategoryRow(selected: Category, onPick: (Category) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Category.entries.forEach { c ->
             val on = c == selected
             Column(
-                Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPick(c) }
-                    .padding(vertical = 4.dp)
+                Modifier.height(TOUCH.dp)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPick(c) }
+                    .padding(horizontal = 6.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     c.label.uppercase(),
-                    style = QuoteWalls.label(8.5f, track = if (on) .3f else .2f),
+                    style = QuoteWalls.label(9f, track = if (on) .3f else .2f),
                     color = if (on) Ink.paper else Ink.muted.copy(alpha = .55f),
                 )
-                Spacer(Modifier.height(5.dp))
-                val w by animateDpAsState(if (on) 12.dp else 0.dp, tween(380, easing = Ease), label = "cat")
+                Spacer(Modifier.height(6.dp))
+                val w by animateDpAsState(if (on) 14.dp else 0.dp, tween(380, easing = Ease), label = "cat")
                 Box(Modifier.width(w).height(1.5.dp).background(accentOf(c), CircleShape))
             }
         }
@@ -528,43 +594,8 @@ private fun CategoryRow(selected: Category, onPick: (Category) -> Unit) {
 }
 
 @Composable
-private fun HeroPager(pool: List<Spec>, pager: PagerState, remix: Int, onSave: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val heroW = minOf(maxWidth, maxHeight * HERO)
-        HorizontalPager(
-            state = pager,
-            contentPadding = PaddingValues(horizontal = 26.dp),
-            pageSpacing = 14.dp,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
-            val s = pool.getOrNull(page) ?: return@HorizontalPager
-            val spec = if (remix == 0) s else s.copy(seed = s.seed + remix)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Hero(
-                    spec,
-                    Modifier.size(heroW, heroW / HERO).graphicsLayer {
-                        val k = (1f - off.absoluteValue).coerceIn(0f, 1f)
-                        val sc = .93f + .07f * k
-                        scaleX = sc
-                        scaleY = sc
-                        alpha = .3f + .7f * k
-                    },
-                    parallax = off * 26f,
-                    onDoubleTap = onSave,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun Filmstrip(pool: List<Spec>, current: Int, onPick: (Int) -> Unit) {
-    LazyRow(
-        Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 2.dp)) {
         items(pool.size) { i ->
             Thumb(pool[i], i == current) { onPick(i) }
         }
@@ -578,78 +609,72 @@ private fun Thumb(s: Spec, selected: Boolean, onClick: () -> Unit) {
         value = withContext(Dispatchers.Default) { thumb(ctx, s).asImageBitmap() }
     }
     val scale by animateFloatAsState(
-        if (selected) 1f else .8f,
+        if (selected) 1f else .82f,
         spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow),
         label = "thumb",
     )
     Box(
-        Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-            .size(32.dp, 70.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(7.dp))
-            .background(Ink.surface)
+        Modifier.width(48.dp).height(78.dp)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (selected) 1f else .5f) }
         Box(
-            Modifier.matchParentSize().border(
-                1.dp,
-                if (selected) Ink.paper.copy(alpha = .45f) else Color.Transparent,
-                RoundedCornerShape(7.dp),
+            Modifier.size(38.dp, 66.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(6.dp))
+                .background(Ink.surface),
+        ) {
+            bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter, alpha = if (selected) 1f else .5f) }
+            Box(
+                Modifier.matchParentSize().border(
+                    1.dp,
+                    if (selected) Ink.paper.copy(alpha = .45f) else Color.Transparent,
+                    RoundedCornerShape(6.dp),
+                )
             )
-        )
+        }
     }
 }
 
 @Composable
-private fun QuotePager(list: List<Spec>, start: Int, remix: Int, onSpec: (Spec) -> Unit, onSave: () -> Unit) {
+private fun QuotePager(list: List<Spec>, start: Int, remix: Int, onSpec: (Spec) -> Unit, onSave: () -> Unit, onPage: (Int) -> Unit) {
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (list.size - 1).coerceAtLeast(0))) { list.size }
     LaunchedEffect(pager.currentPage, remix) {
+        onPage(pager.currentPage)
         list.getOrNull(pager.currentPage)?.let { onSpec(if (remix == 0) it else it.copy(seed = it.seed + remix)) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val heroW = minOf(maxWidth, maxHeight * HERO)
-        HorizontalPager(
-            state = pager,
-            contentPadding = PaddingValues(horizontal = 26.dp),
-            pageSpacing = 14.dp,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
-            val s = list.getOrNull(page) ?: return@HorizontalPager
-            val spec = if (remix == 0) s else s.copy(seed = s.seed + remix)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Hero(
-                    spec,
-                    Modifier.size(heroW, heroW / HERO).graphicsLayer {
-                        val k = (1f - off.absoluteValue).coerceIn(0f, 1f)
-                        val sc = .93f + .07f * k
-                        scaleX = sc
-                        scaleY = sc
-                        alpha = .3f + .7f * k
-                    },
-                    parallax = off * 26f,
-                    onDoubleTap = onSave,
-                )
-            }
-        }
+    HorizontalPager(
+        state = pager,
+        pageSpacing = 10.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) { page ->
+        val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
+        val s = list.getOrNull(page) ?: return@HorizontalPager
+        val spec = if (remix == 0) s else s.copy(seed = s.seed + remix)
+        Hero(
+            spec,
+            Modifier.fillMaxSize().graphicsLayer {
+                val k = (1f - off.absoluteValue).coerceIn(0f, 1f)
+                val sc = .96f + .04f * k
+                scaleX = sc
+                scaleY = sc
+                alpha = .25f + .75f * k
+            },
+            parallax = off * 30f,
+            onDoubleTap = onSave,
+        )
     }
 }
 
 @Composable
 private fun SingleHero(spec: Spec?, onSpec: (Spec?) -> Unit) {
     LaunchedEffect(spec) { onSpec(spec) }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val heroW = minOf(maxWidth * .82f, maxHeight * HERO)
-        if (spec == null) {
-            Box(
-                Modifier.size(heroW, heroW / HERO).clip(heroShape).border(1.dp, Ink.hairline, heroShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Your line,\non a wall.", style = QuoteWalls.display(21f), color = Ink.muted, textAlign = TextAlign.Center)
-            }
-        } else Hero(spec, Modifier.size(heroW, heroW / HERO))
-    }
+    if (spec == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Your line,\non a wall.", style = QuoteWalls.display(26f), color = Ink.muted, textAlign = TextAlign.Center)
+        }
+    } else Hero(spec, Modifier.fillMaxSize().padding(horizontal = 8.dp))
 }
 
 // ---------------------------------------------------------------- hero
@@ -665,7 +690,7 @@ private fun Hero(spec: Spec, modifier: Modifier = Modifier, parallax: Float = 0f
     val fade = remember { Animatable(0f) }
     LaunchedEffect(frames.value.second) {
         fade.snapTo(0f)
-        fade.animateTo(1f, tween(680, easing = Ease))
+        fade.animateTo(1f, tween(720, easing = Ease))
     }
     val drift by animateFloatAsState(parallax, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessLow), label = "drift")
 
@@ -676,10 +701,21 @@ private fun Hero(spec: Spec, modifier: Modifier = Modifier, parallax: Float = 0f
             } else Modifier
         )
     ) {
-        // Parallax: the art moves slower than the card, so the frame feels like a window.
-        Box(Modifier.matchParentSize().graphicsLayer { translationX = drift; scaleX = 1.1f; scaleY = 1.1f }) {
-            frames.value.first?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            frames.value.second?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = fade.value) }
+        // Parallax: the art moves slower than the frame, anchored at the bottom so the type never shifts.
+        Box(
+            Modifier.matchParentSize().graphicsLayer {
+                translationX = drift
+                scaleX = 1.06f
+                scaleY = 1.06f
+                transformOrigin = TransformOrigin(.5f, 1f)
+            }
+        ) {
+            frames.value.first?.let {
+                Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter)
+            }
+            frames.value.second?.let {
+                Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter, alpha = fade.value)
+            }
         }
         if (frames.value.second == null) {
             val inf = rememberInfiniteTransition(label = "wait")
@@ -699,11 +735,11 @@ private fun AmbientGlow(m: Mood) {
         label = "pulse",
     )
     val c = accentOf(m)
-    val radius = with(LocalDensity.current) { 430.dp.toPx() }
+    val radius = with(LocalDensity.current) { 520.dp.toPx() }
     Box(
         Modifier.fillMaxSize().background(
             Brush.radialGradient(
-                listOf(c.copy(alpha = .15f * pulse), c.copy(alpha = .04f * pulse), Color.Transparent),
+                listOf(c.copy(alpha = .18f * pulse), c.copy(alpha = .05f * pulse), Color.Transparent),
                 center = Offset.Unspecified,
                 radius = radius,
             )
@@ -714,16 +750,11 @@ private fun AmbientGlow(m: Mood) {
 // ---------------------------------------------------------------- chrome
 
 @Composable
-private fun Hairline() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.hairline))
-}
-
-@Composable
 private fun Tabs(selected: Pane, onSelect: (Pane) -> Unit) {
     val t = QuoteWalls
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         val cell = maxWidth / 3
-        val indW = 16.dp
+        val indW = 18.dp
         val x by animateDpAsState(
             targetValue = cell * selected.ordinal.toFloat() + (cell - indW) / 2,
             animationSpec = tween(480, easing = Ease),
@@ -733,12 +764,11 @@ private fun Tabs(selected: Pane, onSelect: (Pane) -> Unit) {
             Pane.entries.forEach { tb ->
                 val on = tb == selected
                 Box(
-                    Modifier.weight(1f)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(tb) }
-                        .padding(vertical = 10.dp),
+                    Modifier.weight(1f).height(TOUCH.dp)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(tb) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(tb.label.uppercase(), style = t.label(9.5f, track = if (on) .3f else .2f), color = if (on) Ink.paper else Ink.muted)
+                    Text(tb.label.uppercase(), style = t.label(10f, track = if (on) .32f else .2f), color = if (on) Ink.paper else Ink.muted)
                 }
             }
         }
@@ -752,7 +782,10 @@ private fun MetaRow(spec: Spec?, onEdit: (() -> Unit)? = null) {
     val accent = accentOf(spec?.mood ?: Mood.REFLECT)
     Row(
         Modifier.fillMaxWidth().then(
-            if (onEdit != null) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onEdit() } else Modifier
+            if (onEdit != null) {
+                Modifier.height(TOUCH.dp)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onEdit() }
+            } else Modifier
         ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -780,14 +813,13 @@ private fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) {
         label = "press",
     )
     Box(
-        Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
+        Modifier.fillMaxWidth().height(58.dp).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(if (enabled) Ink.paper else Ink.paper.copy(alpha = .1f))
-            .clickable(enabled = enabled, interactionSource = press, indication = ripple(color = Ink.canvas), onClick = onClick)
-            .padding(vertical = 17.dp),
+            .clickable(enabled = enabled, interactionSource = press, indication = ripple(color = Ink.canvas), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text.uppercase(), style = QuoteWalls.label(10f, track = .28f), color = if (enabled) Ink.canvas else Ink.muted)
+        Text(text.uppercase(), style = QuoteWalls.label(11f, track = .3f), color = if (enabled) Ink.canvas else Ink.muted)
     }
 }
 
@@ -797,13 +829,14 @@ private fun TextAction(text: String, active: Boolean = false, onClick: () -> Uni
     val down by press.collectIsPressedAsState()
     val dim by animateFloatAsState(if (down) .55f else 1f, tween(140), label = "dim")
     Box(
-        Modifier.clip(CircleShape)
+        Modifier.heightIn(min = TOUCH.dp).clip(CircleShape)
             .clickable(interactionSource = press, indication = ripple(), onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text.uppercase(),
-            style = QuoteWalls.label(9f, track = .24f),
+            style = QuoteWalls.label(9.5f, track = .26f),
             color = if (active) Ink.paper else Ink.muted.copy(alpha = dim),
         )
     }
@@ -812,12 +845,13 @@ private fun TextAction(text: String, active: Boolean = false, onClick: () -> Uni
 @Composable
 private fun GhostPill(text: String, onClick: () -> Unit) {
     Box(
-        Modifier.clip(CircleShape)
+        Modifier.heightIn(min = TOUCH.dp).clip(CircleShape)
             .border(1.dp, Ink.hairline, CircleShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = ripple(), onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text.uppercase(), style = QuoteWalls.label(8.5f, track = .22f), color = Ink.muted)
+        Text(text.uppercase(), style = QuoteWalls.label(9f, track = .22f), color = Ink.muted)
     }
 }
 
@@ -843,7 +877,7 @@ private fun UnderlineField(
             interactionSource = focus,
             maxLines = maxLines,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             decorationBox = { inner ->
                 Box {
                     if (value.isEmpty()) Text(placeholder, style = t.display(size).copy(color = Ink.muted.copy(alpha = .55f)))
@@ -858,7 +892,7 @@ private fun UnderlineField(
 
 @Composable
 private fun CreateField(value: String, onValue: (String) -> Unit) {
-    UnderlineField(value, { onValue(it.take(160)) }, "Type a line…", size = 22f, maxLines = 3)
+    UnderlineField(value, { onValue(it.take(160)) }, "Type a line…", size = 24f, maxLines = 3)
 }
 
 @Composable
@@ -868,8 +902,8 @@ private fun EmptySaved() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Nothing\nsaved yet.", style = QuoteWalls.display(30f), color = Ink.paper, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(14.dp))
+        Text("Nothing\nsaved yet.", style = QuoteWalls.display(34f), color = Ink.paper, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
         Text("Double-tap a poster to keep it.", style = QuoteWalls.label(9f, track = .2f), color = Ink.muted)
     }
 }
@@ -883,12 +917,12 @@ private fun SheetFrame(title: String, onClose: () -> Unit, content: @Composable 
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Ink.surface,
-        scrimColor = Color.Black.copy(alpha = .6f),
-        dragHandle = { Box(Modifier.padding(vertical = 12.dp).size(34.dp, 2.dp).background(Ink.hairline, CircleShape)) },
+        scrimColor = Color.Black.copy(alpha = .62f),
+        dragHandle = { Box(Modifier.padding(vertical = 14.dp).size(40.dp, 3.dp).background(Ink.hairline, CircleShape)) },
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 30.dp)) {
-            Text(title, style = QuoteWalls.display(26f), color = Ink.paper)
-            Spacer(Modifier.height(20.dp))
+            Text(title, style = QuoteWalls.display(28f), color = Ink.paper)
+            Spacer(Modifier.height(22.dp))
             content()
             Spacer(Modifier.height(24.dp))
             Text(
@@ -915,8 +949,8 @@ private fun AutoSheet(
     onClose: () -> Unit,
 ) {
     SheetFrame("Auto change", onClose) {
-        Text("New quote on your wall, on a rhythm.", style = QuoteWalls.body(12.5f), color = Ink.muted)
-        Spacer(Modifier.height(18.dp))
+        Text("New quote on your wall, on a rhythm.", style = QuoteWalls.body(13f), color = Ink.muted)
+        Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0L to "Off", 6L to "6 h", 12L to "12 h", 24L to "24 h").forEach { (h, l) ->
                 Pill(l, every == h, onClick = { onEvery(h) })
@@ -929,7 +963,7 @@ private fun AutoSheet(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Rotate saved only", style = QuoteWalls.label(9.5f, track = .18f), color = Ink.paper)
             Spacer(Modifier.weight(1f))
             Switch(
@@ -947,11 +981,11 @@ private fun AutoSheet(
         Spacer(Modifier.height(22.dp))
         Hairline()
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("Profile", style = QuoteWalls.label(8.5f, track = .26f), color = Ink.muted)
                 Spacer(Modifier.height(6.dp))
-                Text(who, style = QuoteWalls.display(18f), color = Ink.paper)
+                Text(who, style = QuoteWalls.display(19f), color = Ink.paper)
                 if (email.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
                     Text(email, style = QuoteWalls.label(8.5f, track = .12f), color = Ink.muted)
@@ -1000,17 +1034,23 @@ private fun Pill(text: String, selected: Boolean, accent: Color = Ink.paper, onC
     val down by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (down) .95f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "pill")
     Box(
-        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        Modifier.heightIn(min = 46.dp).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(if (selected) accent else Color.Transparent)
             .border(1.dp, if (selected) Color.Transparent else Ink.hairline, CircleShape)
             .clickable(interactionSource = press, indication = ripple(), onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text.uppercase(),
-            style = QuoteWalls.label(9f, track = .2f),
+            style = QuoteWalls.label(9.5f, track = .2f),
             color = if (selected) Ink.canvas else Ink.muted,
         )
     }
+}
+
+@Composable
+private fun Hairline() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.hairline))
 }
