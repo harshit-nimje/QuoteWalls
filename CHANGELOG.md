@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.4 — build 6 — 2026-12-17
+
+### Changed
+- adopt the editorial UI, keep the latest features (c47801b)
+
 ## v1.3 — build 5 — 2026-12-17
 
 ### New
