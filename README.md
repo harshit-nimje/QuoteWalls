@@ -38,9 +38,10 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 
 ### Gestures
 
-- **Swipe** the poster to move through the shelf; the filmstrip follows.
-- **Double-tap** a poster to save or unsave it.
-- **Tap a thumbnail** to jump; the pager animates to it.
+- **Swipe** the wheel to turn it; a hard flick spins through up to three posters, with a detent tick per page.
+- **Tap a poster** to open it full screen. The card's own rectangle grows to the screen, then the art drifts slowly.
+- **Swipe down** (or tap, or Back) to hand it back to the wheel. **Tap a side poster** to roll it to centre.
+- **Tap a thumbnail** to jump; the wheel rolls to it.
 - **Swipe** through the welcome flow instead of tapping Continue.
 
 ## Design language
@@ -48,12 +49,14 @@ Builds are signed with the CI debug key, so if you switch builds from another ma
 - **Black and paper, nothing between.** `#000000` ground, `#F8F4EE` ink. Colour comes only from the
   wallpaper's own mood, which bleeds into the ambient light behind the poster and cross-fades over
   1.8s when the quote changes.
+- **Editorial furniture.** A running head (QUOTEWALLS · date) over a hairline, a superscript tally on
+  *Saved*, and a 60sp serif folio that rolls like an odometer as the wheel turns.
 - **Two voices, no third.** Manrope at 700/800 for everything you operate — tabs at 25sp, the
   author at 32sp, sheet options at 44sp. Cormorant serif for everything that is *said*: prompts,
   empty states, captions. Real variable-font weights, set through `FontVariation`.
-- **The poster is a card, not a screen.** 74% of the width, 28dp radius, a 1dp paper hairline at 8%.
-  Swiping scales the neighbours to .84 and drops them to 30% alpha, so depth comes from the pager
-  itself. The art inside drifts 12dp behind the card (parallax) so the frame reads as a window.
+- **The poster is a card on a wheel.** 72% of the width, 28dp radius, a 1dp paper hairline at 8%.
+  Neighbours roll 9° per page, sag along a parabola, shrink to .85 and fade to 28%. On launch the deck
+  starts stacked and fans out to its seats. The art inside drifts 12dp behind the card (parallax) so the frame reads as a window.
 - **Motion is slow and singular.** A 1.4s intro lift, a 900ms hero fade per tab, a 7s breathing
   ambient light, 700ms caption slides. Nothing bounces twice; nothing loops in your face.
 - **Every control is at least 48dp tall**, including the tab row, the category shelf, the filmstrip

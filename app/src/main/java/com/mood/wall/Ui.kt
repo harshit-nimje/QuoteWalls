@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -44,12 +47,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -80,6 +88,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -89,18 +98,25 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,6 +124,15 @@ import kotlinx.coroutines.withContext
 
 private const val RATIO = 540f / 1170f
 private val CARD = RoundedCornerShape(28.dp)
+
+/** Long, soft landing. Used for every zoom so the app has one pace. */
+private val Cine = CubicBezierEasing(.22f, 1f, .36f, 1f)
+
+/** Tap target handed from a poster to the full-screen preview. */
+private class ZoomReq(val spec: Spec, val from: Rect, val lo: ImageBitmap?)
+
+private const val WHEEL_TILT = 9f      // degrees of roll per page away from centre
+private const val WHEEL_DROP = 26f     // dp the rim falls per page², the arc's sag
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -128,6 +153,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var seed by remember { mutableStateOf(0) }
     var sheet by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf(0) } // 0 idle, 1 busy, 2 done, 3 failed
+    var zoom by remember { mutableStateOf<ZoomReq?>(null) }
 
     val pool = if (tab == "Saved") saved else if (cat == Category.All) quotes else quotes.filter { it.category() == cat }
     val list = pool
@@ -141,6 +167,15 @@ fun Home(onEditProfile: () -> Unit = {}) {
     val who = p.getString("name", "").orEmpty().ifBlank { "Guest" }
 
     LaunchedEffect(pager.currentPage, tab) { seed = 0 }
+
+    // One detent per page, like a ratchet on a wheel.
+    val lastPage = remember(pager) { intArrayOf(pager.currentPage) }
+    LaunchedEffect(pager.currentPage) {
+        if (pager.currentPage != lastPage[0]) {
+            lastPage[0] = pager.currentPage
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     fun run(done: String, main: Boolean = false, work: () -> Unit) = scope.launch {
         if (main) phase = 1
@@ -186,34 +221,60 @@ fun Home(onEditProfile: () -> Unit = {}) {
                 .graphicsLayer { alpha = intro; translationY = (1f - intro) * 32.dp.toPx() }
         ) {
             Spacer(Modifier.height(10.dp))
-            Tabs(listOf("Discover", "Create", "Saved"), tab) { tab = it; seed = 0 }
+            if (tall) Masthead()
+            Tabs(listOf("Discover", "Create", "Saved"), tab, saved.size) { tab = it; seed = 0 }
 
             if (tab == "Discover") CategoryRow(cat) { cat = it; seed = 0 }
 
             BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp).clipToBounds()
+                Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)
                     .graphicsLayer { alpha = heroAlpha.value },
                 contentAlignment = Alignment.Center
             ) {
-                val pageW = min(maxWidth * .74f, maxHeight * RATIO).coerceAtLeast(60.dp)
+                val pageW = min(maxWidth * .72f, maxHeight * .86f * RATIO).coerceAtLeast(60.dp)
+                val gap = 16.dp
                 when {
-                    tab == "Create" -> current?.let { Preview(it, Modifier.width(pageW)) } ?: Ghost(Modifier.width(pageW))
+                    tab == "Create" -> current?.let { c ->
+                        Preview(c, Modifier.width(pageW), onOpen = { r, b -> zoom = ZoomReq(c, r, b) })
+                    } ?: Ghost(Modifier.width(pageW))
                     list.isEmpty() -> Empty()
                     else -> HorizontalPager(
                         pager, Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = (maxWidth - pageW) / 2),
-                        pageSize = PageSize.Fixed(pageW), pageSpacing = 16.dp
+                        pageSize = PageSize.Fixed(pageW), pageSpacing = gap,
+                        flingBehavior = PagerDefaults.flingBehavior(
+                            state = pager,
+                            pagerSnapDistance = PagerSnapDistance.atMost(3),
+                            snapAnimationSpec = spring(dampingRatio = .85f, stiffness = 220f)
+                        )
                     ) { page ->
-                        val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
                         val spec = if (page == pager.currentPage && current != null) current!! else list[page]
                         Box(
                             Modifier.fillMaxWidth().graphicsLayer {
-                                val k = 1f - off.absoluteValue.coerceIn(0f, 1f)
-                                scaleX = .84f + .16f * k; scaleY = scaleX; alpha = .3f + .7f * k
+                                // k > 0: page sits left of centre. All reads happen here, in the draw phase.
+                                val k = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-2.2f, 2.2f)
+                                val a = k.absoluteValue.coerceIn(0f, 1f)
+                                val fan = intro
+                                // The wheel: roll about the card's own centre, sag along a parabola.
+                                rotationZ = -k * WHEEL_TILT * fan
+                                translationY = k * k * WHEEL_DROP.dp.toPx() * fan
+                                // On launch the deck is stacked, then fans out to its seats.
+                                translationX = k * (pageW + gap).toPx() * (1f - fan)
+                                val sc = 1f - .15f * a
+                                scaleX = sc; scaleY = sc
+                                alpha = .28f + .72f * (1f - a)
                             },
                             contentAlignment = Alignment.Center
                         ) {
-                            Preview(spec, Modifier.fillMaxWidth(), shift = off * 12.dp.value * 3f) { keep(spec) }
+                            Preview(
+                                spec, Modifier.fillMaxWidth(),
+                                shift = { ((pager.currentPage - page) + pager.currentPageOffsetFraction) * 36f },
+                                onOpen = { r, b ->
+                                    // Side cards roll to centre first; the centre card opens.
+                                    if (page == pager.currentPage) zoom = ZoomReq(spec, r, b)
+                                    else scope.launch { pager.animateScrollToPage(page) }
+                                }
+                            )
                         }
                     }
                 }
@@ -257,6 +318,16 @@ fun Home(onEditProfile: () -> Unit = {}) {
             }
         }
 
+        zoom?.let { z ->
+            Zoom(
+                z, kept = z.spec in saved, setLabel = listOf("Set wallpaper", "Applying…", "Done", "Couldn’t set")[phase],
+                setReady = phase == 0,
+                onKeep = { keep(z.spec) },
+                onSet = { run("", main = true) { apply(ctx, z.spec, target) } },
+                onClose = { zoom = null }
+            )
+        }
+
         if (sheet.isNotEmpty()) ModalBottomSheet(
             onDismissRequest = { sheet = "" },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -275,12 +346,30 @@ fun Home(onEditProfile: () -> Unit = {}) {
     }
 }
 
+/** Editorial masthead: a running head with the date, over a hairline. */
 @Composable
-fun Tabs(items: List<String>, selected: String, pick: (String) -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
+fun Masthead() {
+    val date = remember { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(java.util.Date()).uppercase() }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt("QUOTEWALLS", 11f, 800, alpha = .55f, track = .24f)
+            Spacer(Modifier.weight(1f))
+            Txt(date, 11f, 700, alpha = .35f, track = .18f)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .12f)))
+    }
+}
+
+@Composable
+fun Tabs(items: List<String>, selected: String, savedCount: Int, pick: (String) -> Unit) =
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Top) {
         items.forEach { t ->
             val a by animateFloatAsState(if (t == selected) 1f else .3f, tween(600), label = "tab")
-            Txt(t, 25f, 800, alpha = a, track = -.03f, modifier = Modifier.tap { pick(t) }.padding(vertical = 12.dp))
+            Row(Modifier.tap { pick(t) }.padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
+                Txt(t, 25f, 800, alpha = a, track = -.03f)
+                // A superscript tally, the way a footnote would sit.
+                if (t == "Saved" && savedCount > 0) Txt("$savedCount", 13f, 600, alpha = a * .8f, serif = true, modifier = Modifier.padding(start = 3.dp, top = 1.dp))
+            }
         }
     }
 
@@ -330,27 +419,135 @@ fun Thumb(s: Spec, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun Preview(s: Spec, modifier: Modifier = Modifier, shift: Float = 0f, onDoubleTap: (() -> Unit)? = null) {
+fun Preview(
+    s: Spec, modifier: Modifier = Modifier, shift: () -> Float = { 0f },
+    onOpen: ((Rect, ImageBitmap?) -> Unit)? = null,
+) {
     val ctx = LocalContext.current
     val img by produceState<ImageBitmap?>(null, s) {
         delay(80) // debounce typing / fast swipes
         value = withContext(Dispatchers.Default) { render(ctx, s, 540, 1170).asImageBitmap() }
     }
+    val where = remember { arrayOfNulls<LayoutCoordinates>(1) } // not state: must not recompose per frame
     Box(
         modifier.aspectRatio(RATIO).clip(CARD).background(Color(0xFF0A0A0A))
             .border(1.dp, Paper.copy(alpha = .08f), CARD)
+            .onGloballyPositioned { where[0] = it }
             .then(
-                if (onDoubleTap != null) {
-                    Modifier.pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) }
+                if (onOpen != null) Modifier.tap {
+                    where[0]?.takeIf { it.isAttached }?.let { c -> onOpen(c.boundsInRoot(), img) }
                 } else Modifier
             )
     ) {
         // Parallax: the art lags the card, so the frame reads as a window.
         Crossfade(
-            img, Modifier.fillMaxSize().graphicsLayer { translationX = shift; scaleX = 1.08f; scaleY = 1.08f },
+            img, Modifier.fillMaxSize().graphicsLayer { translationX = shift(); scaleX = 1.08f; scaleY = 1.08f },
             tween(900), label = "wall"
         ) { b ->
             if (b != null) Image(b, s.text, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/**
+ * Full-screen preview. The card's own rectangle grows to the screen (position, size and corner radius
+ * share one progress value), the art settles from its parallax crop and then drifts, very slowly.
+ * Swipe down to hand it back; tap or back does the same.
+ */
+@Composable
+private fun Zoom(
+    z: ZoomReq, kept: Boolean, setLabel: String, setReady: Boolean,
+    onKeep: () -> Unit, onSet: () -> Unit, onClose: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val d = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val p = remember { Animatable(0f) }      // 0 = the card, 1 = the screen
+    val pull = remember { Animatable(0f) }   // downward drag, px
+    var closing by remember { mutableStateOf(false) }
+    var chrome by remember { mutableStateOf(true) }
+    val big by produceState<ImageBitmap?>(null, z.spec) {
+        value = withContext(Dispatchers.Default) { full(ctx, z.spec).asImageBitmap() }
+    }
+    val drift by rememberInfiniteTransition(label = "drift")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(18000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "driftv")
+    val chromeA by animateFloatAsState(if (chrome && !closing) 1f else 0f, tween(700), label = "chrome")
+
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            launch { pull.animateTo(0f, tween(650, easing = Cine)) }
+            p.animateTo(0f, tween(700, easing = Cine))
+            onClose()
+        }
+    }
+    BackHandler { close() }
+    LaunchedEffect(Unit) {
+        p.animateTo(1f, tween(950, easing = Cine))
+        delay(3200)
+        chrome = false
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { close() } }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (pull.value > size.height * .1f) close()
+                        else scope.launch { pull.animateTo(0f, spring(dampingRatio = .8f, stiffness = 300f)) }
+                    },
+                    onDragCancel = { scope.launch { pull.animateTo(0f) } },
+                ) { change, dy ->
+                    change.consume()
+                    scope.launch { pull.snapTo((pull.value + dy).coerceAtLeast(0f)) }
+                }
+            }
+    ) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val t = p.value
+        val pullF = (pull.value / h).coerceIn(0f, .6f)
+
+        // the dark behind: the rest of the app recedes as the wall arrives
+        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = (t * .96f * (1f - pullF * 1.4f)).coerceIn(0f, 1f))))
+
+        val corner = lerp(with(d) { 28.dp.toPx() }, 0f, t) + pull.value * .12f
+        Box(
+            Modifier
+                .offset { IntOffset(lerp(z.from.left, 0f, t).roundToInt(), lerp(z.from.top, 0f, t).roundToInt()) }
+                .size(with(d) { lerp(z.from.width, w, t).toDp() }, with(d) { lerp(z.from.height, h, t).toDp() })
+                .graphicsLayer { translationY = pull.value; val sc = 1f - pullF * .5f; scaleX = sc; scaleY = sc }
+                .clip(RoundedCornerShape(with(d) { corner.toDp() })).background(Color(0xFF0A0A0A))
+        ) {
+            Crossfade(
+                big ?: z.lo,
+                Modifier.fillMaxSize().graphicsLayer {
+                    // starts at the card's parallax crop, ends at 1.0, then breathes toward 1.06
+                    val sc = lerp(1.08f, 1f, t) * (1f + .06f * drift * t)
+                    scaleX = sc; scaleY = sc
+                },
+                tween(700), label = "zoomimg"
+            ) { b -> if (b != null) Image(b, z.spec.text, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+
+        // quiet controls: they show up once the wall has landed, then step away
+        if (chromeA > .02f) Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .graphicsLayer { alpha = chromeA * ((t - .8f) / .2f).coerceIn(0f, 1f) * (1f - pullF * 2f).coerceIn(0f, 1f) }
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = .62f))))
+                .navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 64.dp, bottom = 20.dp)
+        ) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Txt(z.spec.author.ifEmpty { "Yours" }, 24f, 600, alpha = .92f, serif = true)
+                    Txt(if (kept) "Saved" else "Save", 15f, 700, alpha = if (kept) 1f else .7f,
+                        modifier = Modifier.tap { if (chromeA > .5f) onKeep() }.padding(vertical = 14.dp, horizontal = 4.dp))
+                }
+                SetButton(setLabel, setReady && chromeA > .5f) { onSet() }
+                Txt("SWIPE DOWN TO CLOSE", 10f, 700, alpha = .4f, track = .2f)
+            }
         }
     }
 }
@@ -371,23 +568,37 @@ fun Empty() = Column(horizontalAlignment = Alignment.CenterHorizontally, vertica
 }
 
 @Composable
-fun Caption(s: Spec?, index: Int, total: Int) = Box(Modifier.fillMaxWidth().height(74.dp)) {
+fun Caption(s: Spec?, index: Int, total: Int) = Row(Modifier.fillMaxWidth().height(84.dp), verticalAlignment = Alignment.Bottom) {
     val line = s?.let { (it.author.ifEmpty { "Yours" }) to "${it.mood.name}  ·  ${it.pattern.name}  ·  ${it.texture.name}" } ?: ("" to "")
-    AnimatedContent(
-        line, Modifier.align(Alignment.BottomStart),
-        transitionSpec = {
-            (fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 4 }) togetherWith
-                (fadeOut(tween(300)) + slideOutVertically(tween(300)) { -it / 4 })
-        }, label = "caption"
-    ) { (title, sub) ->
-        Column {
-            Txt(title, 32f, 800, track = -.03f, maxLines = 1)
-            Spacer(Modifier.height(6.dp))
-            Txt(sub, 11f, 700, alpha = .45f, track = .14f)
+    if (s != null && total > 0) {
+        // Big serif folio that rolls like an odometer as the wheel turns.
+        AnimatedContent(
+            index, Modifier.clipToBounds(),
+            transitionSpec = {
+                val up = targetState > initialState
+                (fadeIn(tween(550)) + slideInVertically(tween(650, easing = Cine)) { if (up) it else -it }) togetherWith
+                    (fadeOut(tween(250)) + slideOutVertically(tween(650, easing = Cine)) { if (up) -it else it })
+            }, label = "folio"
+        ) { i -> Txt("%02d".format(i), 60f, 500, alpha = .92f, serif = true, track = -.02f, line = 1f) }
+        Spacer(Modifier.width(14.dp))
+    }
+    Box(Modifier.weight(1f).padding(bottom = 6.dp)) {
+        AnimatedContent(
+            line, Modifier.align(Alignment.BottomStart),
+            transitionSpec = {
+                (fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 4 }) togetherWith
+                    (fadeOut(tween(300)) + slideOutVertically(tween(300)) { -it / 4 })
+            }, label = "caption"
+        ) { (title, sub) ->
+            Column {
+                Txt(title, 28f, 800, track = -.03f, maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                Txt(sub, 10f, 700, alpha = .45f, track = .14f, maxLines = 1)
+            }
         }
     }
-    if (total > 0 && s != null) Txt("%02d / %02d".format(index, total), 12f, 700, alpha = .35f, track = .1f,
-        modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 2.dp))
+    if (total > 0 && s != null) Txt("/ %02d".format(total), 12f, 700, alpha = .35f, track = .1f,
+        modifier = Modifier.padding(bottom = 8.dp))
 }
 
 @Composable
