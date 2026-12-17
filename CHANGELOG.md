@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.5 — build 7 — 2026-12-17
+
+### New
+- arc wheel carousel, cinematic full-screen preview, editorial folio + masthead (f999b8d)
+
 ## v1.4 — build 6 — 2026-12-17
 
 ### Changed
