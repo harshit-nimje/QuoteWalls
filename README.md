@@ -18,11 +18,12 @@ No account, no network, no analytics. Everything is drawn on the device with `Ca
 Grab the APK from the [latest release](https://github.com/harshit-nimje/QuoteWalls/releases/latest), then:
 
 ```bash
-adb install -r QuoteWalls-<version>-debug.apk
+adb install -r QuoteWalls-<version>.apk
 ```
 
 Or copy it to the phone and open it (allow "install unknown apps" for your file manager).
-Builds are signed with the CI debug key, so if you switch builds from another machine, uninstall first.
+Builds are signed with one permanent release key, so a new APK installs over the old one and keeps your
+data. If you are coming from an older debug-signed build, uninstall once.
 
 ## What it does
 

@@ -86,8 +86,9 @@ def notes(version: str, build: str, items: list[tuple[str, str]]) -> tuple[str, 
     lines = [
         f"**QuoteWalls v{version}** · build {build} · {day}",
         "",
-        "Debug APK, signed with the CI debug key. Install with `adb install` or a file manager "
-        "(allow install from unknown sources). Uninstall an older build first if the signature differs.",
+        "Signed APK. Install with `adb install -r` or a file manager (allow install from unknown "
+        "sources). Every build shares one permanent key, so a new release installs over the old one "
+        "and keeps your data; uninstall once if you are coming from a debug-signed build.",
         "",
     ]
     if not ordered:
