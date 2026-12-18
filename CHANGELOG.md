@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.6 — build 10 — 2026-12-18
+
+### Fixed
+- keep the full-screen preview from taking the app down with it (9d0c526)
+
 ## v1.6 — build 9 — 2026-12-18
 
 ### Build
