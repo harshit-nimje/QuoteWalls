@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.6 — build 9 — 2026-12-18
+
+### Build
+- sign releases with a permanent keystore from CI secrets (3773c73)
+
 ## v1.6 — build 8 — 2026-12-17
 
 ### New
