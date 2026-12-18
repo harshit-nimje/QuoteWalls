@@ -504,7 +504,8 @@ fun Home(onEditProfile: () -> Unit = {}) {
                         }
                     },
                     onSignOut = { Cloud.signOut(); signedIn = false; cloudMsg = "" },
-                    onSync = { syncNow() }
+                    onSync = { syncNow() },
+                    onEdit = { sheet = ""; onEditProfile() }
                 )
 
                 else -> custom?.let { c -> StyleSheet(c) { custom = it; manual = true } }

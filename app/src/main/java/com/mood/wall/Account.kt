@@ -47,7 +47,7 @@ fun AccountSheet(
     configured: Boolean, signedIn: Boolean, who: String, email: String,
     busy: Boolean, message: String,
     onGoogle: () -> Unit, onPassword: (String, String, Boolean) -> Unit,
-    onSignOut: () -> Unit, onSync: () -> Unit,
+    onSignOut: () -> Unit, onSync: () -> Unit, onEdit: () -> Unit,
 ) {
     var mail by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -106,6 +106,10 @@ fun AccountSheet(
                 if (create) "I already have an account" else "Create an account instead",
                 13f, 700, alpha = .6f,
                 modifier = Modifier.tap { create = !create }.padding(vertical = 14.dp)
+            )
+            Txt(
+                "Edit your name", 13f, 700, alpha = .4f,
+                modifier = Modifier.tap { onEdit() }.padding(vertical = 10.dp)
             )
         }
 
