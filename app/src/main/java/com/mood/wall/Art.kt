@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.LruCache
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -362,3 +363,20 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
 
 /** Thumbnail-sized render, cheap enough for a filmstrip. */
 fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)
+
+/**
+ * Rendered walls, kept between previews. Every render allocates a full ARGB_8888 bitmap, and a wall
+ * is deterministic from its Spec, so re-opening one should cost nothing. Bounded by heap, not count.
+ */
+private val walls = object : LruCache<String, Bitmap>(
+    (Runtime.getRuntime().maxMemory() / 8).toInt().coerceIn(8 shl 20, 48 shl 20)
+) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
+
+/** Same picture as [render], reused when we already have it. Safe to call off the main thread. */
+fun cached(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
+    val key = "$s|$w|$h"
+    walls.get(key)?.let { return it }
+    return render(ctx, s, w, h).also { walls.put(key, it) }
+}

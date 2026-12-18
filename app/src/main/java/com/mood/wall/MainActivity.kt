@@ -28,6 +28,16 @@ fun full(ctx: Context, s: Spec): Bitmap {
     return render(ctx, s, m.widthPixels, m.heightPixels)
 }
 
+/**
+ * What the full-screen preview draws. Same picture as [full] at screen width, capped so a foldable
+ * cannot ask for a bitmap nobody can see, and cached so opening a wall twice allocates once.
+ */
+fun preview(ctx: Context, s: Spec): Bitmap {
+    val m = ctx.resources.displayMetrics
+    val w = minOf(m.widthPixels, 1440).coerceAtLeast(540)
+    return cached(ctx, s, w, (w * 1170f / 540f).toInt())
+}
+
 // flags: 1 home, 2 lock, 3 both
 fun apply(ctx: Context, s: Spec, flags: Int) {
     WallpaperManager.getInstance(ctx).setBitmap(full(ctx, s), null, true, flags)

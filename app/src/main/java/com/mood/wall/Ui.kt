@@ -451,7 +451,7 @@ fun Preview(
     val ctx = LocalContext.current
     val img by produceState<ImageBitmap?>(null, s) {
         delay(80) // debounce typing / fast swipes
-        value = withContext(Dispatchers.Default) { render(ctx, s, 540, 1170).asImageBitmap() }
+        value = withContext(Dispatchers.Default) { cached(ctx, s, 540, 1170).asImageBitmap() }
     }
     val where = remember { arrayOfNulls<LayoutCoordinates>(1) } // not state: must not recompose per frame
     Box(
@@ -492,7 +492,7 @@ private fun Zoom(
     var closing by remember { mutableStateOf(false) }
     var chrome by remember { mutableStateOf(true) }
     val big by produceState<ImageBitmap?>(null, z.spec) {
-        value = withContext(Dispatchers.Default) { full(ctx, z.spec).asImageBitmap() }
+        value = withContext(Dispatchers.Default) { preview(ctx, z.spec).asImageBitmap() }
     }
     val drift by rememberInfiniteTransition(label = "drift")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(18000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "driftv")
@@ -518,15 +518,22 @@ private fun Zoom(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { close() } }
             .pointerInput(Unit) {
+                // One gesture, both directions. The signed travel decides, not the final pull
+                // position: a swipe up used to fall through to the system home gesture, which
+                // reads as the app closing. Down hands the wall back, up throws it away.
+                var travel = 0f
                 detectVerticalDragGestures(
+                    onDragStart = { travel = 0f },
                     onDragEnd = {
-                        if (pull.value > size.height * .1f) close()
+                        if (travel > size.height * .1f || travel < -size.height * .08f) close()
                         else scope.launch { pull.animateTo(0f, spring(dampingRatio = .8f, stiffness = 300f)) }
                     },
                     onDragCancel = { scope.launch { pull.animateTo(0f) } },
                 ) { change, dy ->
                     change.consume()
-                    scope.launch { pull.snapTo((pull.value + dy).coerceAtLeast(0f)) }
+                    travel += dy
+                    // let the card follow the finger both ways; pullF only reacts to downward travel
+                    scope.launch { pull.snapTo((pull.value + dy).coerceIn(-size.height * .6f, size.height * .6f)) }
                 }
             }
     ) {
