@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.7 — build 11 — 2026-12-18
+
+### New
+- accounts, sync, and a library of your own walls (0c0f000)
+
 ## v1.6 — build 10 — 2026-12-18
 
 ### Fixed
