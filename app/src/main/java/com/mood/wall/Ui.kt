@@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +83,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -175,6 +177,14 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var zoom by remember { mutableStateOf<ZoomReq?>(null) }
     var dock by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
+    var composing by remember { mutableStateOf(false) }      // Create: the library, or the composer
+    var mine by remember { mutableStateOf(creations(ctx)) }   // walls this person made
+    var signedIn by remember { mutableStateOf(false) }
+    var account by remember { mutableStateOf("") }
+    var accountEmail by remember { mutableStateOf("") }
+    var cloudBusy by remember { mutableStateOf(false) }
+    var cloudMsg by remember { mutableStateOf("") }
+    var configured by remember { mutableStateOf(false) }
     val slide = remember { Animatable(0f) } // the whole arc: -1 gone upward, 0 seated, +1 waiting below
     val dragRange = with(LocalDensity.current) { 320.dp.toPx() }
 
@@ -185,6 +195,8 @@ fun Home(onEditProfile: () -> Unit = {}) {
     val base = if (tab == "Create") custom else list.getOrNull(pager.currentPage)
     val current = base?.let { if (seed == 0) it else it.copy(seed = seed) }
     val imeUp = WindowInsets.isImeVisible
+    // The set-wallpaper dock belongs to a wall you are looking at, not to the shelf of them.
+    val showDock = !imeUp && !(tab == "Create" && !composing)
     // The running head is a bonus tier: on short phones the poster keeps the height instead.
     val tall = LocalConfiguration.current.screenHeightDp > 700
     val who = p.getString("name", "").orEmpty().ifBlank { "Guest" }
@@ -217,6 +229,59 @@ fun Home(onEditProfile: () -> Unit = {}) {
         saved = favs(ctx)
         if (on) seed = 0
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (!on && Cloud.user != null) scope.launch { Cloud.push("saved", listOf(s)) }
+    }
+
+    fun saveCreation(s: Spec) {
+        addCreation(ctx, s)
+        mine = creations(ctx)
+        composing = false
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        Toast.makeText(ctx, "Saved to your walls", Toast.LENGTH_SHORT).show()
+        if (Cloud.user != null) scope.launch { Cloud.push("creations", listOf(s)) }
+    }
+
+    /** Push what is here, pull what is on the account, keep the union. Safe to call any time. */
+    fun syncNow() = scope.launch {
+        if (Cloud.user == null) return@launch
+        cloudBusy = true
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                Cloud.push("saved", saved).getOrThrow()
+                Cloud.push("creations", mine).getOrThrow()
+                mergeSaved(ctx, Cloud.pull("saved").getOrDefault(emptyList()))
+                mergeCreations(ctx, Cloud.pull("creations").getOrDefault(emptyList()))
+            }.isSuccess
+        }
+        saved = favs(ctx)
+        mine = creations(ctx)
+        cloudBusy = false
+        cloudMsg = if (ok) "Synced." else "Sync failed — check your connection."
+        Toast.makeText(ctx, cloudMsg, Toast.LENGTH_SHORT).show()
+    }
+
+    // Accounts: off unless the build carries credentials, and the app is whole either way.
+    DisposableEffect(Unit) {
+        Cloud.start(ctx)
+        configured = Cloud.configured
+        val off = Cloud.listen { u ->
+            signedIn = u != null
+            if (u != null) {
+                accountEmail = u.email.orEmpty()
+                account = u.displayName?.takeIf { it.isNotBlank() }
+                    ?: accountEmail.substringBefore("@").ifBlank { "You" }
+            }
+        }
+        onDispose { off() }
+    }
+    LaunchedEffect(Unit) {
+        if (Cloud.user != null) {
+            signedIn = true
+            accountEmail = Cloud.user?.email.orEmpty()
+            account = Cloud.user?.displayName?.takeIf { it.isNotBlank() }
+                ?: accountEmail.substringBefore("@").ifBlank { "You" }
+            syncNow()
+        }
     }
 
     /** Swipe up = next shelf, down = previous. The old arc leaves, the new one fans in from below. */
@@ -291,6 +356,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                 val pageW = min(maxWidth * .78f, maxHeight * .94f * RATIO).coerceAtLeast(60.dp)
                 val gap = 16.dp
                 when {
+                    tab == "Create" && !composing -> MyWalls(mine, pageW) { s, r, b -> zoom = ZoomReq(s, r, b) }
                     tab == "Create" -> current?.let { c ->
                         Preview(c, Modifier.width(pageW), onOpen = { r, b -> zoom = ZoomReq(c, r, b) })
                     } ?: Ghost(Modifier.width(pageW))
@@ -340,30 +406,49 @@ fun Home(onEditProfile: () -> Unit = {}) {
             }
 
             val ready = current != null
-            val kept = current != null && current in saved
+            val made = current != null && mine.any { it.encode() == current!!.encode() }
+            val kept = if (tab == "Create") made else current != null && current in saved
             val tools: @Composable () -> Unit = {
                 Tools(
                     kept, ready, style = tab == "Create",
                     onRemix = { seed++ },
-                    onKeep = { current?.let { keep(it) } },
+                    onKeep = { current?.let { if (tab == "Create") saveCreation(it) else keep(it) } },
                     onExport = { current?.let { s -> run("Saved to Pictures") { save(ctx, s) } } },
                     onStyle = { sheet = "style" }
                 )
             }
             if (tab == "Create") {
-                Prompt(input) {
-                    input = it.take(160)
-                    val a = if (input.isBlank()) null else analyze(input)
-                    custom = if (a != null && manual) custom?.let { c -> a.copy(mood = c.mood, pattern = c.pattern, texture = c.texture) } ?: a else a
+                if (composing) {
+                    Prompt(input) {
+                        input = it.take(160)
+                        val a = if (input.isBlank()) null else analyze(input)
+                        custom = if (a != null && manual) custom?.let { c -> a.copy(mood = c.mood, pattern = c.pattern, texture = c.texture) } ?: a else a
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        Arrangement.SpaceBetween, Alignment.CenterVertically
+                    ) {
+                        Txt("My walls", 15f, 700, alpha = .75f,
+                            modifier = Modifier.tap { composing = false }.padding(vertical = 16.dp))
+                        Box(Modifier.offset(x = 12.dp)) { tools() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Txt("YOUR WALLS", 11f, 700, alpha = .4f, track = .16f)
+                            if (mine.isNotEmpty()) Txt("${mine.size}", 11f, 700, alpha = .35f, track = .1f)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        SetButton("Create one", true) { input = ""; custom = null; composing = true }
+                    }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.End) { Box(Modifier.offset(x = 12.dp)) { tools() } }
             } else Caption(current, pager.currentPage + 1, list.size, tools)
 
             // room for the dock's closed state, which lives in the overlay below
-            if (!imeUp) Spacer(Modifier.height(84.dp))
+            if (showDock) Spacer(Modifier.height(84.dp))
         }
 
-        if (!imeUp) Dock(
+        if (showDock) Dock(
             open = dock, setOpen = { dock = it }, phase = phase, ready = current != null,
             target = target,
             pickTarget = { target = it + 1; p.edit().putInt("target", target).apply(); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
@@ -390,12 +475,40 @@ fun Home(onEditProfile: () -> Unit = {}) {
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             dragHandle = { BottomSheetDefaults.DragHandle(color = Paper.copy(alpha = .2f)) }
         ) {
-            if (sheet == "auto") AutoSheet(
-                every, { every = it; schedule(ctx, it) }, onlyFavs,
-                { onlyFavs = it; p.edit().putBoolean("onlyFavs", it).apply() },
-                who, p.getString("email", "").orEmpty()
-            ) { sheet = ""; onEditProfile() }
-            else custom?.let { c -> StyleSheet(c) { custom = it; manual = true } }
+            when (sheet) {
+                "auto" -> AutoSheet(
+                    every, { every = it; schedule(ctx, it) }, onlyFavs,
+                    { onlyFavs = it; p.edit().putBoolean("onlyFavs", it).apply() },
+                    who, p.getString("email", "").orEmpty(), signedIn
+                ) { sheet = "account" }
+
+                "account" -> AccountSheet(
+                    configured, signedIn, account.ifBlank { who }, accountEmail, cloudBusy, cloudMsg,
+                    onGoogle = {
+                        cloudBusy = true; cloudMsg = ""
+                        scope.launch {
+                            val r = Cloud.google(ctx)
+                            cloudBusy = false
+                            if (r.isSuccess) syncNow()
+                            else cloudMsg = r.exceptionOrNull()?.message ?: "Google sign-in failed"
+                        }
+                    },
+                    onPassword = { mail, pass, create ->
+                        cloudBusy = true; cloudMsg = ""
+                        scope.launch {
+                            val r = if (create) Cloud.register(mail, pass, p.getString("name", "").orEmpty())
+                            else Cloud.signIn(mail, pass)
+                            cloudBusy = false
+                            if (r.isSuccess) syncNow()
+                            else cloudMsg = r.exceptionOrNull()?.message ?: "Sign-in failed"
+                        }
+                    },
+                    onSignOut = { Cloud.signOut(); signedIn = false; cloudMsg = "" },
+                    onSync = { syncNow() }
+                )
+
+                else -> custom?.let { c -> StyleSheet(c) { custom = it; manual = true } }
+            }
         }
     }
 }
@@ -581,6 +694,25 @@ private fun Zoom(
                 Txt("SWIPE DOWN TO CLOSE", 10f, 700, alpha = .4f, track = .2f)
             }
         }
+    }
+}
+
+/** The walls you made, newest first. Tap one to open it full screen. */
+@Composable
+fun MyWalls(list: List<Spec>, pageW: Dp, onOpen: (Spec, Rect, ImageBitmap?) -> Unit) {
+    if (list.isEmpty()) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Ghost(Modifier.width(pageW))
+            Txt("Nothing of your own yet.", 20f, 500, alpha = .5f, serif = true)
+        }
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        list.forEach { s -> Preview(s, Modifier.width(pageW), onOpen = { r, b -> onOpen(s, r, b) }) }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -857,7 +989,7 @@ fun SetButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 fun AutoSheet(
     every: Long, setEvery: (Long) -> Unit, onlyFavs: Boolean, setOnly: (Boolean) -> Unit,
-    who: String, email: String, onEdit: () -> Unit,
+    who: String, email: String, signedIn: Boolean, onAccount: () -> Unit,
 ) = Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)) {
     Txt("Auto change", 34f, 800, track = -.03f)
     Spacer(Modifier.height(6.dp))
@@ -887,7 +1019,7 @@ fun AutoSheet(
     Spacer(Modifier.height(20.dp))
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Txt("Profile", 11f, 700, alpha = .4f, track = .16f)
+            Txt("ACCOUNT", 11f, 700, alpha = .4f, track = .16f)
             Spacer(Modifier.height(8.dp))
             Txt(who, 24f, 800, track = -.02f, maxLines = 1)
             if (email.isNotBlank()) {
@@ -895,9 +1027,10 @@ fun AutoSheet(
                 Txt(email, 13f, 500, alpha = .5f, maxLines = 1)
             }
             Spacer(Modifier.height(6.dp))
-            Txt("On this device only", 11f, 700, alpha = .3f, track = .1f)
+            Txt(if (signedIn) "Synced to your account" else "On this device only", 11f, 700, alpha = .3f, track = .1f)
         }
-        Txt("Edit", 15f, 700, alpha = .8f, modifier = Modifier.tap { onEdit() }.padding(16.dp))
+        Txt(if (signedIn) "Account" else "Sign in", 15f, 700, alpha = .8f,
+            modifier = Modifier.tap { onAccount() }.padding(16.dp))
     }
     Spacer(Modifier.height(18.dp))
     Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)

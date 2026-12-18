@@ -30,12 +30,13 @@ data. If you are coming from an older debug-signed build, uninstall once.
 | | |
 |---|---|
 | **Discover** | A shelf of quotes, tiered: category arcs, stacked vertically, each a wheel of posters. Today's quote opens first. |
-| **Create** | Type your own line. Mood, form and texture are inferred, then editable. |
+| **Create** | Your walls, newest first, with **Create one** underneath. Type a line, mood/form/texture are inferred, then editable; the heart keeps it to your walls. |
 | **Saved** | Tap the heart beside the name to keep a poster. Saved walls get their own pager. |
 | **Set** | Home, lock, or both, from the dock. Confirms in place. |
 | **Export** | Writes a full-resolution PNG to `Pictures/QuoteWalls`. |
 | **Auto change** | Off / 6h / 12h / 24h via `WorkManager`. Optionally rotate saved quotes only. |
 | **Welcome** | A three-step intro that asks for a name (and an optional email) — stored on the device. |
+| **Account** | Optional. Google or email sign-in syncs saved and created walls across devices. Everything works signed out. See [docs/accounts.md](docs/accounts.md). |
 
 ### Gestures
 
@@ -112,8 +113,11 @@ always produce the same wall. Remix bumps the seed.
 app/src/main/java/com/mood/wall/
 ├── MainActivity.kt   screens: welcome flow, home (discover / create / saved), sheets, gestures
 ├── Design.kt         ink palette, mood accents, serif + caps type scale, theme
-├── Art.kt            the renderer: render(spec, w, h) → Bitmap
-└── Quotes.kt         Spec/Mood/Pattern/Texture/Category, the quote library, analyze()
+├── Art.kt            the renderer: render(spec, w, h) → Bitmap, plus the render cache
+├── Quotes.kt         Spec/Mood/Pattern/Texture/Category, the quote library, analyze()
+├── Store.kt          the local library: creations, saved, and the merges sync uses
+├── Cloud.kt          Firebase auth (Google + email) and Firestore sync — optional, never required
+└── Account.kt        the sign-in sheet
 
 app/src/test/java/com/mood/wall/QuotesTest.kt   keyword classifier smoke test
 scripts/changelog.py                            git log → release notes + CHANGELOG.md
@@ -124,8 +128,9 @@ scripts/changelog.py                            git log → release notes + CHAN
 `|`-separated string for `SharedPreferences`, which is why saved walls survive restarts without a
 database.
 
-State lives in `SharedPreferences("mood")`: `favs` (encoded specs), `h` (auto-change hours),
-`target` (home/lock/both), `onlyFavs`, `last` (last rotation slot), `name`, `email`, `onboarded`.
+State lives in `SharedPreferences("mood")`: `favs` (encoded specs), `created` (your own walls, newest
+first), `h` (auto-change hours), `target` (home/lock/both), `onlyFavs`, `last` (last rotation slot),
+`name`, `email`, `onboarded`.
 
 ## Build
 
@@ -158,9 +163,10 @@ No manual tagging, no release notes to write. Write commit subjects in the conve
 
 ## Privacy
 
-No internet permission is declared. Nothing leaves the device: no accounts, no sync, no telemetry.
-The name and optional email from the welcome flow are stored in this app's private
-`SharedPreferences` and are used only for the greeting.
+The app asks for no account and works fully offline. Nothing leaves the device unless you sign in:
+then your saved and created walls — as specs, not images — are stored under `users/{uid}` in your own
+Firebase project, readable by nobody else. No telemetry, no analytics, no ads. Signing out stops the
+sync; the local library stays on the phone. Network permission exists only for that sync.
 
 ## Fonts
 
