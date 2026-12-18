@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.7 — build 12 — 2026-12-18
+
+### Fixed
+- keep the local name editor reachable from the account sheet (75a3d12)
+
 ## v1.7 — build 11 — 2026-12-18
 
 ### New
