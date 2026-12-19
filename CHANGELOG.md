@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.15 — build 21 — 2026-12-19
+
+### New
+- light mode, a widget, a share sheet, and a roadmap that tells the truth (1.15) (889d096)
+
 ## v1.14 — build 20 — 2026-12-19
 
 ### New
