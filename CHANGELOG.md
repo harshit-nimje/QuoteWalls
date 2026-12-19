@@ -2,6 +2,14 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.18 — build 24 — 2026-12-19
+
+### Fixed
+- R8, no auto-backup, no null-pointer paths, and tests for what breaks silently (1.18) (1ff1431)
+
+### Build
+- print the release keystore's fingerprint from Actions (no keytool, no .jks) (ea15d8c)
+
 ## v1.17 — build 23 — 2026-12-19
 
 ### Fixed
