@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.12 — build 18 — 2026-12-19
+
+### Faster
+- the caption keeps up with the wheel (1.12) (80abd38)
+
 ## v1.11 — build 17 — 2026-12-19
 
 ### Fixed
