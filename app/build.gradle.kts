@@ -23,7 +23,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.harshit.quotewalls"; minSdk = 26; targetSdk = 35
-        versionCode = 18; versionName = "1.17"
+        versionCode = 19; versionName = "1.18"
         buildConfigField("String", "FB_API_KEY", "\"${cred("firebase.apiKey", "FB_API_KEY")}\"")
         buildConfigField("String", "FB_APP_ID", "\"${cred("firebase.appId", "FB_APP_ID")}\"")
         buildConfigField("String", "FB_PROJECT_ID", "\"${cred("firebase.projectId", "FB_PROJECT_ID")}\"")
@@ -45,7 +45,11 @@ android {
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            // 1.18.0 — R8 on, resources shrunk: the release APK was 10.7 MB of unminified code with the whole
+            // Firebase SDK reachable. The keeps in proguard-rules.pro are the blunt ones on purpose.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystorePath.isEmpty()) signingConfigs.getByName("debug")
             else signingConfigs.getByName("release")
         }

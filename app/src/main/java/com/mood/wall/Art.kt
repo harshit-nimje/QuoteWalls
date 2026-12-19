@@ -39,7 +39,11 @@ private const val REF_W = 1080
 
 private fun face(ctx: Context, file: String, weight: Int): Typeface = synchronized(faces) {
     faces.getOrPut("$file@$weight") {
-        Typeface.Builder(ctx.assets, file).setFontVariationSettings("'wght' $weight").build()!!
+        // 1.18.0 — a font that will not build used to be a null-pointer crash inside a render, on a phone, with
+        // no way back. A system serif is a worse poster; it is not a dead app.
+        runCatching {
+            Typeface.Builder(ctx.assets, file).setFontVariationSettings("'wght' $weight").build()
+        }.getOrNull() ?: Typeface.create(Typeface.SERIF, weight.coerceIn(400, 700))
     }
 }
 
@@ -996,5 +1000,3 @@ private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int, val bi
  */
 fun render(ctx: Context, s: Spec, w: Int, h: Int, bias: Float = 0f): Bitmap = Wall(ctx, s, w, h, bias).draw()
 
-/** Thumbnail-sized render, cheap enough for a filmstrip. */
-fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)

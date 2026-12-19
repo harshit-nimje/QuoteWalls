@@ -3,7 +3,14 @@
     <!-- Accounts and sync only. The app runs fully offline without them. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:label="QuoteWalls" android:icon="@drawable/icon" android:theme="@style/Theme.QuoteWalls">
+    <!-- 1.18.0 — no auto-backup. The library and the signed-in email are the only private things this app
+         holds, and Google Drive is not the place a person expects a wallpaper app to put them. -->
+    <application
+        android:label="QuoteWalls"
+        android:icon="@drawable/icon"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:theme="@style/Theme.QuoteWalls">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

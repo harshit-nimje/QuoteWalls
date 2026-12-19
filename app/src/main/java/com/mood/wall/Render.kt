@@ -70,7 +70,3 @@ fun prefetchWall(ctx: Context, s: Spec, w: Int = 540) {
     if (peekWall(s, w, h) != null) return
     cards.launch { runCatching { wall(ctx, s, w, h) } }
 }
-
-/** Blocking version for callers that are already off the main thread. */
-fun cached(ctx: Context, s: Spec, w: Int, h: Int): Bitmap =
-    peekWall(s, w, h) ?: render(ctx, s, w, h).also { walls.put(key(s, w, h), it) }

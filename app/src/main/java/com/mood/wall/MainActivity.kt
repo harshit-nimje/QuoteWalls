@@ -69,8 +69,13 @@ fun save(ctx: Context, s: Spec) {
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/QuoteWalls")
     }
-    val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-    ctx.contentResolver.openOutputStream(uri)!!.use { check(full(ctx, s).compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    // 1.18.0 — no `!!` on MediaStore. A full disk or a revoked store used to be a null-pointer crash in a
+    // background coroutine; it is a thrown error now, which `run(...)` already turns into "Failed".
+    val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        ?: error("Pictures is not writable")
+    ctx.contentResolver.openOutputStream(uri)?.use {
+        check(full(ctx, s).compress(Bitmap.CompressFormat.PNG, 100, it))
+    } ?: error("Could not write the file")
 }
 
 /**

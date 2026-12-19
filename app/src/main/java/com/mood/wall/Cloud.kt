@@ -147,7 +147,8 @@ object Cloud {
             has("too many", "TOO_MANY_ATTEMPTS") -> "Too many attempts. Wait a minute."
             has("network", "timeout", "unavailable", "UNAVAILABLE") -> "No connection. Try again in a moment."
             has("operation-not-allowed", "not enabled") -> "That sign-in method is off in the Firebase console."
-            has("requires-recent-login") -> "Sign in again, then delete the account."
+            has("requires-recent-login", "recent authentication", "recent login") ->
+                "Sign in again, then delete the account."
             else -> m.ifBlank { "Something went wrong. Try again." }
         }
     }
