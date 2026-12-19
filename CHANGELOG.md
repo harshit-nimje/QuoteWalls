@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.9 — build 15 — 2026-12-19
+
+### Fixed
+- the type stops re-breaking, the cards stop blurring, the wheel stops stuttering (1.9) (01796e3)
+
 ## v1.8 — build 14 — 2026-12-19
 
 ### New
