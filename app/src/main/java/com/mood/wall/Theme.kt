@@ -76,8 +76,10 @@ fun Modifier.tap(onClick: () -> Unit): Modifier = composed {
 
 fun Mood.glow() = Color(when (this) {
     Mood.CALM -> 0xFFCFE8DF; Mood.HOPE -> 0xFFFFE3B8; Mood.COURAGE -> 0xFFF2A65A; Mood.REFLECT -> 0xFFA9B0D6
+    Mood.NOSTALGIA -> 0xFFF0C48A; Mood.WONDER -> 0xFFB9B4FF; Mood.LONGING -> 0xFFF0A3B4
 })
 
 fun Mood.deep() = Color(when (this) {
     Mood.CALM -> 0xFF5F8F95; Mood.HOPE -> 0xFFD9968A; Mood.COURAGE -> 0xFF8E3B35; Mood.REFLECT -> 0xFF3B4266
+    Mood.NOSTALGIA -> 0xFF8A5A2E; Mood.WONDER -> 0xFF47408F; Mood.LONGING -> 0xFF7A2E45
 })

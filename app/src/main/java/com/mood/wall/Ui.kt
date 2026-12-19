@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -413,11 +414,17 @@ fun Home(onEditProfile: () -> Unit = {}) {
             val kept = if (tab == "Create") made else current != null && current in saved
             val tools: @Composable () -> Unit = {
                 Tools(
-                    kept, ready, style = tab == "Create",
+                    kept, ready, style = true,
                     onRemix = { seed++ },
                     onKeep = { current?.let { if (tab == "Create") saveCreation(it) else keep(it) } },
                     onExport = { current?.let { s -> run("Saved to Pictures") { save(ctx, s) } } },
-                    onStyle = { sheet = "style" }
+                    onStyle = {
+                        // Any wall can be made your own: it moves to Create with its look intact.
+                        current?.let { cur ->
+                            custom = cur; input = cur.text; manual = true; composing = true; seed = 0
+                            tab = "Create"; sheet = "style"
+                        }
+                    }
                 )
             }
             if (tab == "Create") {
@@ -425,7 +432,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     Prompt(input) {
                         input = it.take(160)
                         val a = if (input.isBlank()) null else analyze(input)
-                        custom = if (a != null && manual) custom?.let { c -> a.copy(mood = c.mood, pattern = c.pattern, texture = c.texture) } ?: a else a
+                        custom = if (a != null && manual) custom?.let { c -> a.styledLike(c) } ?: a else a
                     }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -1049,19 +1056,73 @@ fun AutoSheet(
     Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)
 }
 
+private fun surprise(s: Spec): Spec = s.copy(
+    mood = Mood.entries.random(), pattern = Pattern.entries.random(), texture = Texture.entries.random(),
+    memory = Memory.entries.filter { it != Memory.AUTO }.random(), seed = s.seed + 1,
+)
+
 @Composable
 fun StyleSheet(s: Spec, update: (Spec) -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)) {
-        Txt("Style", 34f, 800, track = -.03f)
+    Column(
+        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)
+    ) {
+        // The wall stays in view while you change it: the sheet covers the real one.
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+            Preview(s, Modifier.height(210.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Txt("Style", 34f, 800, track = -.03f)
+                Txt("Surprise me", 15f, 700, alpha = .85f, modifier = Modifier.tap { update(surprise(s)) }.padding(vertical = 12.dp))
+                Txt("Reset to auto", 15f, 700, alpha = .45f, modifier = Modifier.tap {
+                    update(s.copy(
+                        memory = Memory.AUTO, grade = Grade.AUTO, voice = Voice.AUTO,
+                        place = Place.AUTO, frame = Frame.AUTO, note = "", seed = 0,
+                    ))
+                }.padding(vertical = 12.dp))
+            }
+        }
         Spacer(Modifier.height(28.dp))
         OptionRow("Mood", Mood.entries, s.mood) { update(s.copy(mood = it)) }
         Spacer(Modifier.height(26.dp))
-        OptionRow("Pattern", Pattern.entries, s.pattern) { update(s.copy(pattern = it)) }
+        OptionRow("Scene", Pattern.entries, s.pattern) { update(s.copy(pattern = it)) }
+        Spacer(Modifier.height(26.dp))
+        OptionRow("Memory", Memory.entries, s.memory) { update(s.copy(memory = it)) }
         Spacer(Modifier.height(26.dp))
         OptionRow("Texture", Texture.entries, s.texture) { update(s.copy(texture = it)) }
+        Spacer(Modifier.height(26.dp))
+        OptionRow("Colour", Grade.entries, s.grade) { update(s.copy(grade = it)) }
+        Spacer(Modifier.height(26.dp))
+        OptionRow("Voice", Voice.entries, s.voice) { update(s.copy(voice = it)) }
+        Spacer(Modifier.height(26.dp))
+        OptionRow("Place", Place.entries, s.place) { update(s.copy(place = it)) }
+        Spacer(Modifier.height(26.dp))
+        OptionRow("Frame", Frame.entries, s.frame) { update(s.copy(frame = it)) }
+        Spacer(Modifier.height(26.dp))
+        LineField("By", s.author, "Who said it", 40) { update(s.copy(author = it)) }
+        Spacer(Modifier.height(22.dp))
+        LineField("Note", s.note, "A place, a night, a year", 32) { update(s.copy(note = it)) }
         Spacer(Modifier.height(24.dp))
         Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)
     }
+
+/** One quiet line of text under a hairline, for the author and the note. */
+@Composable
+fun LineField(title: String, value: String, hint: String, max: Int, onChange: (String) -> Unit) = Column {
+    val t = LocalType.current
+    val focus = LocalFocusManager.current
+    Txt(title.uppercase(), 11f, 700, alpha = .4f, track = .16f)
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp), contentAlignment = Alignment.CenterStart) {
+        if (value.isEmpty()) Txt(hint, 20f, 600, alpha = .28f, serif = true)
+        BasicTextField(
+            value, { onChange(it.replace("|", " ").take(max)) }, Modifier.fillMaxWidth(),
+            textStyle = TextStyle(color = Paper, fontSize = 20.sp, fontFamily = t.serif, fontWeight = FontWeight(600)),
+            cursorBrush = SolidColor(Paper), singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() })
+        )
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .14f)))
+}
 
 @Composable
 fun <T : Enum<T>> OptionRow(title: String, items: List<T>, selected: T, pick: (T) -> Unit) = Column {
