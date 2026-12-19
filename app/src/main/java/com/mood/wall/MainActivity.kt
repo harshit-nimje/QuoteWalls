@@ -19,24 +19,36 @@ import java.util.concurrent.TimeUnit
 fun prefs(ctx: Context) = ctx.getSharedPreferences("mood", 0)
 fun favs(ctx: Context) = prefs(ctx).getStringSet("favs", emptySet())!!.sorted().mapNotNull(::decode)
 
-fun full(ctx: Context, s: Spec): Bitmap {
+/**
+ * The screen as the wallpaper sees it. 1.9.0 — one source for both, because the preview and the wallpaper
+ * used to disagree: the preview was rendered at a fixed 540:1170 (2.1667) and the wallpaper at the screen's
+ * own shape (2.2222 on a 1080×2400 phone), so the type block sat at a different height in each and the wall
+ * you set was not the wall you approved.
+ */
+private fun screenSize(ctx: Context): Pair<Int, Int> =
     if (Build.VERSION.SDK_INT >= 30) {
         val b = ctx.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-        return render(ctx, s, minOf(b.width(), b.height()), maxOf(b.width(), b.height()))
+        minOf(b.width(), b.height()) to maxOf(b.width(), b.height())
+    } else {
+        val m = ctx.resources.displayMetrics
+        m.widthPixels to m.heightPixels
     }
-    val m = ctx.resources.displayMetrics
-    return render(ctx, s, m.widthPixels, m.heightPixels)
+
+fun full(ctx: Context, s: Spec): Bitmap {
+    val (w, h) = screenSize(ctx)
+    return render(ctx, s, w, h)
 }
 
 /**
- * What the full-screen preview draws. Screen width, capped so a foldable cannot ask for a bitmap
- * nobody can see. Deliberately not cached: one of these is ~10 MB, and holding several to save a
- * re-render is how you run a phone out of heap.
+ * What the full-screen preview draws: the screen's own shape at screen width, capped so a foldable cannot
+ * ask for a bitmap nobody can see. Deliberately not cached: one of these is ~10 MB, and holding several to
+ * save a re-render is how you run a phone out of heap.
  */
 fun preview(ctx: Context, s: Spec): Bitmap {
-    val m = ctx.resources.displayMetrics
-    val w = minOf(m.widthPixels, 1440).coerceAtLeast(540)
-    return render(ctx, s, w, (w * 1170f / 540f).toInt())
+    val (sw, sh) = screenSize(ctx)
+    val w = minOf(sw, 1440).coerceAtLeast(540)
+    val h = (w * sh.toFloat() / sw).toInt().coerceAtLeast(w)
+    return render(ctx, s, w, h)
 }
 
 // flags: 1 home, 2 lock, 3 both

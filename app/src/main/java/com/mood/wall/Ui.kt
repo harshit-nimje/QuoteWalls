@@ -189,7 +189,11 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudMsg by remember { mutableStateOf("") }
     var configured by remember { mutableStateOf(false) }
-    val slide = remember { Animatable(0f) } // the whole arc: -1 gone upward, 0 seated, +1 waiting below
+    // 1.9.0 — a plain float, not an Animatable. Every drag event used to launch a coroutine that called
+    // snapTo() on the arc, and snapTo() takes a mutex: the events queued behind each other, the arc lagged
+    // behind the finger, and the backlog landed out of order — that is the stutter when a shelf is thrown.
+    // A drag is an assignment now; only the release animates. (The full-screen preview got this fix in 1.8.)
+    var slide by remember { mutableFloatStateOf(0f) } // the whole arc: -1 gone upward, 0 seated, +1 waiting below
     val dragRange = with(LocalDensity.current) { 320.dp.toPx() }
 
     val pool = if (tab == "Saved") saved else if (cat == Category.All) quotes else quotes.filter { it.category() == cat }
@@ -296,11 +300,11 @@ fun Home(onEditProfile: () -> Unit = {}) {
         if (next == cat) return
         switching = true
         scope.launch {
-            slide.animateTo(-dir.toFloat(), tween(360, easing = FastOutLinearInEasing))
+            animate(slide, -dir.toFloat(), animationSpec = tween(360, easing = FastOutLinearInEasing)) { x, _ -> slide = x }
             cat = next; seed = 0
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            slide.snapTo(dir.toFloat())
-            slide.animateTo(0f, tween(850, easing = Cine))
+            slide = dir.toFloat()
+            animate(slide, 0f, animationSpec = tween(850, easing = Cine)) { x, _ -> slide = x }
             switching = false
         }
     }
@@ -338,31 +342,34 @@ fun Home(onEditProfile: () -> Unit = {}) {
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth()
                     .draggable(
-                        rememberDraggableState { dy ->
-                            scope.launch { slide.snapTo((slide.value + dy / dragRange).coerceIn(-1f, 1f)) }
-                        },
+                        rememberDraggableState { dy -> slide = (slide + dy / dragRange).coerceIn(-1f, 1f) },
                         Orientation.Vertical, enabled = tab == "Discover" && !switching,
                         onDragStopped = { v ->
                             when {
-                                slide.value < -.3f || v < -900f -> goCat(1)
-                                slide.value > .3f || v > 900f -> goCat(-1)
-                                else -> slide.animateTo(0f, spring(dampingRatio = .8f, stiffness = 300f))
+                                slide < -.3f || v < -900f -> goCat(1)
+                                slide > .3f || v > 900f -> goCat(-1)
+                                else -> scope.launch {
+                                    animate(slide, 0f, animationSpec = spring(dampingRatio = .8f, stiffness = 300f)) { x, _ -> slide = x }
+                                }
                             }
                         }
                     )
                     .padding(vertical = 6.dp)
                     .graphicsLayer {
-                        alpha = heroAlpha.value * (1f - slide.value.absoluteValue)
-                        translationY = slide.value * size.height * .35f
+                        alpha = heroAlpha.value * (1f - slide.absoluteValue)
+                        translationY = slide * size.height * .35f
                     },
                 contentAlignment = Alignment.Center
             ) {
                 val pageW = min(maxWidth * .78f, maxHeight * .94f * RATIO).coerceAtLeast(60.dp)
+                // the card's own width in pixels, clamped: below 540 is a visible upscale, above 900 is
+                // memory the full-screen preview needs (each card is w × w/RATIO × 4 bytes)
+                val cardPx = with(LocalDensity.current) { pageW.toPx() }.roundToInt().coerceIn(540, 900)
                 val gap = 16.dp
                 when {
-                    tab == "Create" && !composing -> MyWalls(mine, pageW) { s, r, b -> zoom = ZoomReq(s, r, b) }
+                    tab == "Create" && !composing -> MyWalls(mine, pageW, cardPx) { s, r, b -> zoom = ZoomReq(s, r, b) }
                     tab == "Create" -> current?.let { c ->
-                        Preview(c, Modifier.width(pageW), onOpen = { r, b -> zoom = ZoomReq(c, r, b) })
+                        Preview(c, Modifier.width(pageW), px = cardPx, onOpen = { r, b -> zoom = ZoomReq(c, r, b) })
                     } ?: Ghost(Modifier.width(pageW))
                     list.isEmpty() -> Empty()
                     else -> HorizontalPager(
@@ -382,7 +389,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                                 val k = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-2.2f, 2.2f)
                                 val a = k.absoluteValue.coerceIn(0f, 1f)
                                 // the arc closes up as it leaves and fans open as it arrives
-                                val fan = intro * (1f - .7f * slide.value.absoluteValue)
+                                val fan = intro * (1f - .7f * slide.absoluteValue)
                                 // The wheel: roll about the card's own centre, sag along a parabola.
                                 rotationZ = -k * WHEEL_TILT * fan
                                 translationY = k * k * WHEEL_DROP.dp.toPx() * fan
@@ -395,7 +402,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                             contentAlignment = Alignment.Center
                         ) {
                             Preview(
-                                spec, Modifier.fillMaxWidth(),
+                                spec, Modifier.fillMaxWidth(), px = cardPx,
                                 shift = { ((pager.currentPage - page) + pager.currentPageOffsetFraction) * 36f },
                                 onOpen = { r, b ->
                                     // Side cards roll to centre first; the centre card opens.
@@ -569,13 +576,20 @@ fun CategoryRow(selected: Category, pick: (Category) -> Unit) =
 
 @Composable
 fun Preview(
-    s: Spec, modifier: Modifier = Modifier, shift: () -> Float = { 0f },
+    s: Spec, modifier: Modifier = Modifier, px: Int = 540, shift: () -> Float = { 0f },
     onOpen: ((Rect, ImageBitmap?) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, s) {
+    // 1.9.0 — the card is drawn at the width it is actually shown at. It used to be a fixed 540-wide
+    // bitmap stretched into a ~800 px card on a 1080-wide phone and into ~1,100 px on a 1440-wide one:
+    // every poster was a 1.5–2× upscale, which is why the small caps ("UNSENT") came out as "UNSET".
+    // The type block is laid out in reference space now (Art.kt), so a bigger bitmap is the same picture.
+    val img by produceState<ImageBitmap?>(null, s, px) {
         delay(80) // debounce typing / fast swipes
-        value = withContext(Dispatchers.Default) { cached(ctx, s, 540, 1170).asImageBitmap() }
+        value = withContext(Dispatchers.Default) {
+            val w = px.coerceIn(360, 900)
+            cached(ctx, s, w, (w / RATIO).roundToInt()).asImageBitmap()
+        }
     }
     val where = remember { arrayOfNulls<LayoutCoordinates>(1) } // not state: must not recompose per frame
     Box(
@@ -591,7 +605,7 @@ fun Preview(
         // Parallax: the art lags the card, so the frame reads as a window.
         Crossfade(
             img, Modifier.fillMaxSize().graphicsLayer { translationX = shift(); scaleX = 1.08f; scaleY = 1.08f },
-            tween(900), label = "wall"
+            tween(280), label = "wall"   // 1.9.0: was 900 ms — two full bitmaps fading while the wheel moves is overdraw
         ) { b ->
             if (b != null) Image(b, s.text, Modifier.fillMaxSize())
         }
@@ -705,8 +719,10 @@ private fun Zoom(
                 .navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 64.dp, bottom = 20.dp)
         ) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Txt(z.spec.author.ifEmpty { "Yours" }, 24f, 600, alpha = .92f, serif = true)
+                // 1.9.0 — the author was on this row and on the wall, one on top of the other: the artwork
+                // already signs itself under the quote, so this line was a second "FRANCIS BACON" a few pixels
+                // below the first. The chrome is only what the artwork cannot do — keep it, set it, close it.
+                Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
                     Txt(if (kept) "Saved" else "Save", 15f, 700, alpha = if (kept) 1f else .7f,
                         modifier = Modifier.tap { if (chromeA > .5f) onKeep() }.padding(vertical = 14.dp, horizontal = 4.dp))
                 }
@@ -719,7 +735,7 @@ private fun Zoom(
 
 /** The walls you made, newest first. Tap one to open it full screen. */
 @Composable
-fun MyWalls(list: List<Spec>, pageW: Dp, onOpen: (Spec, Rect, ImageBitmap?) -> Unit) {
+fun MyWalls(list: List<Spec>, pageW: Dp, px: Int = 540, onOpen: (Spec, Rect, ImageBitmap?) -> Unit) {
     if (list.isEmpty()) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Ghost(Modifier.width(pageW))
@@ -731,7 +747,7 @@ fun MyWalls(list: List<Spec>, pageW: Dp, onOpen: (Spec, Rect, ImageBitmap?) -> U
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        list.forEach { s -> Preview(s, Modifier.width(pageW), onOpen = { r, b -> onOpen(s, r, b) }) }
+        list.forEach { s -> Preview(s, Modifier.width(pageW), px = px, onOpen = { r, b -> onOpen(s, r, b) }) }
         Spacer(Modifier.height(8.dp))
     }
 }

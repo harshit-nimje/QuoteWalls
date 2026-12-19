@@ -23,6 +23,17 @@ import android.text.TextPaint
 import android.util.LruCache
 import kotlin.math.max
 import kotlin.random.Random
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+/**
+ * The width the type block is laid out against, whatever bitmap it is drawn into.
+ *
+ * A wall is asked for at several sizes — a 540-wide card, a screen-wide preview, a wallpaper — and every
+ * measurement in the type block is a fraction of this number, so all three are the same picture. Measuring
+ * in the bitmap's own pixels made the line breaks depend on the size asked for.
+ */
+private const val REF_W = 1080
 
 private fun face(ctx: Context, file: String, weight: Int): Typeface =
     Typeface.Builder(ctx.assets, file).setFontVariationSettings("'wght' $weight").build()!!
@@ -839,6 +850,14 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     }
 
     // --- Type: five compositions, four voices, chosen from the quote unless you choose ---
+    // 1.9.0 — the type is laid out in a fixed 1080-wide space and the canvas is scaled to the bitmap.
+    // It used to be measured in the bitmap's own pixels: a card asks for 540 and the preview for 1080, and
+    // `.77f * w` rounds to a different fraction of a pixel at each, so a line that fitted at one size did not
+    // fit at the other and the wall re-broke its lines the moment it was opened full screen. Reference space
+    // makes the composition identical at every size; `ts` is the only thing that knows the bitmap's size.
+    val ts = w.toFloat() / REF_W
+    val tw = REF_W
+    val th = REF_W * h / w.toFloat()
     val long = s.text.length > 78
     val pick = (s.text.hashCode() * 31 + s.seed).let { (if (it < 0) -it else it) % (if (long) 2 else 3) }
     val chosen = when (s.place) {
@@ -889,46 +908,46 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     val bottomAnchor: Float
     when (comp) {
         Composition.LOWER -> {
-            box = (w * .77f).toInt(); left = w * .115f; maxSize = w * (if (long) .098f else .112f)
-            align = Layout.Alignment.ALIGN_NORMAL; bottomAnchor = h * (if (s.pattern == Pattern.POLAROID) .88f else .845f)
+            box = (tw * .77f).toInt(); left = tw * .115f; maxSize = tw * (if (long) .098f else .112f)
+            align = Layout.Alignment.ALIGN_NORMAL; bottomAnchor = th * (if (s.pattern == Pattern.POLAROID) .88f else .845f)
         }
         Composition.CENTER -> {
-            box = (w * .8f).toInt(); left = (w - box) / 2f; maxSize = w * (if (long) .092f else .104f)
-            align = Layout.Alignment.ALIGN_CENTER; bottomAnchor = h * .66f
+            box = (tw * .8f).toInt(); left = (tw - box) / 2f; maxSize = tw * (if (long) .092f else .104f)
+            align = Layout.Alignment.ALIGN_CENTER; bottomAnchor = th * .66f
         }
         Composition.RAIL -> {
-            box = (w * .6f).toInt(); left = w * .14f; maxSize = w * .072f
-            align = Layout.Alignment.ALIGN_NORMAL; bottomAnchor = h * .80f
+            box = (tw * .6f).toInt(); left = tw * .14f; maxSize = tw * .072f
+            align = Layout.Alignment.ALIGN_NORMAL; bottomAnchor = th * .80f
         }
         Composition.RIGHT -> {
-            box = (w * .72f).toInt(); left = w * .885f - box; maxSize = w * (if (long) .092f else .104f)
-            align = Layout.Alignment.ALIGN_OPPOSITE; bottomAnchor = h * .845f
+            box = (tw * .72f).toInt(); left = tw * .885f - box; maxSize = tw * (if (long) .092f else .104f)
+            align = Layout.Alignment.ALIGN_OPPOSITE; bottomAnchor = th * .845f
         }
         Composition.QUIET -> {
-            box = (w * .62f).toInt(); left = (w - box) / 2f; maxSize = w * .064f
-            align = Layout.Alignment.ALIGN_CENTER; bottomAnchor = h * .865f
+            box = (tw * .62f).toInt(); left = (tw - box) / 2f; maxSize = tw * .064f
+            align = Layout.Alignment.ALIGN_CENTER; bottomAnchor = th * .865f
         }
     }
 
     var size = maxSize * sizeK
     var quote = layoutOf(paint(size, paper, quoteFace, track, skew), quoteText, box, 1.03f, align)
-    val budget = h * when {
+    val budget = th * when {
         s.pattern == Pattern.POLAROID && comp == Composition.LOWER -> .25f
         comp == Composition.RAIL -> .4f
         comp == Composition.QUIET -> .2f
         else -> .32f
     }
-    while (quote.height > budget && size > w * .03f) {
+    while (quote.height > budget && size > tw * .03f) {
         size *= .94f
         quote = layoutOf(paint(size, paper, quoteFace, track, skew), quoteText, box, 1.03f, align)
     }
 
-    val authorTp = paint(w * .0205f, (paper and 0x00FFFFFF) or 0xA0000000.toInt(), sans, .34f)
+    val authorTp = paint(tw * .0205f, (paper and 0x00FFFFFF) or 0xA0000000.toInt(), sans, .34f)
     val author = layoutOf(authorTp, s.author.uppercase(), box, 1.2f, align)
     val kickerText = s.note.ifBlank { if (comp == Composition.LOWER) "" else phrase(s.mood, h0) }
-    val kickerTp = paint(w * .0135f, (paper and 0x00FFFFFF) or 0x66000000.toInt(), sans, .42f)
+    val kickerTp = paint(tw * .0135f, (paper and 0x00FFFFFF) or 0x66000000.toInt(), sans, .42f)
     val kicker = if (kickerText.isBlank()) null else layoutOf(kickerTp, kickerText.uppercase(), box, 1.2f, align)
-    val markTp = paint(w * .0135f, (paper and 0x00FFFFFF) or 0x55000000.toInt(), sans, .42f)
+    val markTp = paint(tw * .0135f, (paper and 0x00FFFFFF) or 0x55000000.toInt(), sans, .42f)
     val markAlign = when (comp) {
         Composition.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
         Composition.QUIET -> Layout.Alignment.ALIGN_CENTER
@@ -936,29 +955,31 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     }
     val mark = layoutOf(markTp, "QUOTEWALLS", box, 1.2f, markAlign)
 
-    val gapRule = w * .05f
-    val gapAuthor = w * .045f
-    val kickerGap = if (kicker != null) w * .045f + kicker.height.toFloat() else 0f
+    val gapRule = tw * .05f
+    val gapAuthor = tw * .045f
+    val kickerGap = if (kicker != null) tw * .045f + kicker.height.toFloat() else 0f
     val blockH = author.height + gapAuthor + quote.height + gapRule + kickerGap
-    val blockBottom = if (comp == Composition.CENTER) h * .52f + blockH / 2 else bottomAnchor
+    val blockBottom = if (comp == Composition.CENTER) th * .52f + blockH / 2 else bottomAnchor
     val authorY = blockBottom - author.height.toFloat()
     val quoteY = authorY - gapAuthor - quote.height
     val ruleY = quoteY - gapRule
     val kickerY = ruleY - kickerGap
 
-    val ruleW = w * (.055f + .04f * r.nextFloat())
+    val ruleW = tw * (.055f + .04f * r.nextFloat())
     val ruleX = when (comp) {
-        Composition.CENTER, Composition.QUIET -> (w - ruleW) / 2f
+        Composition.CENTER, Composition.QUIET -> (tw - ruleW) / 2f
         Composition.RIGHT -> left + box - ruleW
         else -> left
     }
+
+    c.save(); c.scale(ts, ts)   // everything below is reference px
 
     // Echo: the same thought, again, fainter, above itself.
     if (memory == Memory.ECHO) {
         val gap = gapAuthor * .6f
         var gy = kickerY - quote.height - gap
         for ((a, blur) in listOf(38 to false, 16 to true)) {
-            if (gy < h * .14f) break
+            if (gy < th * .14f) break
             val gp = paint(size, withAlpha(paper, a), quoteFace, track, skew)
             gp.clearShadowLayer()
             if (blur) gp.maskFilter = BlurMaskFilter(size * .04f, BlurMaskFilter.Blur.NORMAL)
@@ -971,14 +992,16 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
     p.shader = null
     p.style = Paint.Style.FILL
     p.color = alphaOf(150)
-    c.drawRect(ruleX, ruleY, ruleX + ruleW, ruleY + w * .0022f, p)
+    c.drawRect(ruleX, ruleY, ruleX + ruleW, ruleY + tw * .0022f, p)
 
     kicker?.let { c.save(); c.translate(left, kickerY); it.draw(c); c.restore() }
     c.save(); c.translate(left, quoteY); quote.draw(c); c.restore()
     if (s.author.isNotEmpty()) { c.save(); c.translate(left, authorY); author.draw(c); c.restore() }
 
-    val markX = if (comp == Composition.CENTER) (w - box) / 2f + w * .01f else left
-    c.save(); c.translate(markX, h * .925f); mark.draw(c); c.restore()
+    val markX = if (comp == Composition.CENTER) (tw - box) / 2f + tw * .01f else left
+    c.save(); c.translate(markX, th * .925f); mark.draw(c); c.restore()
+
+    c.restore()
 
     return bmp
 }
@@ -988,18 +1011,30 @@ fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)
 
 /**
  * Rendered cards, kept between swipes. A wall is deterministic from its Spec, so re-showing one
- * should cost nothing. Bounded by heap and deliberately modest: these are ~2.5 MB each and the
- * screen still needs room for the full-size preview.
+ * should cost nothing. Bounded by heap and deliberately modest: the screen still needs room for the
+ * full-size preview, which is ~10 MB and is not cached.
  */
 private val walls = object : LruCache<String, Bitmap>(
-    (Runtime.getRuntime().maxMemory() / 12).toInt().coerceIn(6 shl 20, 24 shl 20)
+    // 1.9.0 — a card is drawn at its own width now (up to 900 px, ~6 MB), not a fixed 540 (~2.5 MB), so the
+    // same byte budget holds fewer of them. The wheel keeps three on screen; this holds six on a modern phone.
+    (Runtime.getRuntime().maxMemory() / 10).toInt().coerceIn(8 shl 20, 32 shl 20)
 ) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
+/**
+ * 1.9.0 — at most two walls are drawn at once.
+ *
+ * A shelf change re-keys the pager, so every visible card asks for its render in the same frame. Each render
+ * is a handful of full-size bitmaps (`soft()` alone allocates two per call), and five of those at once on a
+ * mid-range phone is a heap spike, a GC pause and the dropped frames that read as jitter. The gate makes the
+ * pile-up a queue: the centre card lands first, its neighbours follow a frame or two later.
+ */
+private val renderGate = Semaphore(2)
+
 /** Same picture as [render], reused when we already have it. Safe to call off the main thread. */
-fun cached(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
+suspend fun cached(ctx: Context, s: Spec, w: Int, h: Int): Bitmap = renderGate.withPermit {
     val key = "$s|$w|$h"
-    walls.get(key)?.let { return it }
-    return render(ctx, s, w, h).also { walls.put(key, it) }
+    walls.get(key)?.let { return@withPermit it }
+    render(ctx, s, w, h).also { walls.put(key, it) }
 }
