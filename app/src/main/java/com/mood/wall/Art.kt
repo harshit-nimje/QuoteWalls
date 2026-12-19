@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -15,15 +16,12 @@ import android.graphics.Typeface
 import android.text.Layout as TextLayout
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.util.LruCache
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 // ---- Type -------------------------------------------------------------------------------------
 
@@ -32,10 +30,10 @@ private val faces = HashMap<String, Typeface>()
 /**
  * The width the type block is laid out against, whatever bitmap it is drawn into.
  *
- * A wall is asked for at several sizes — a card, a screen-wide preview, a wallpaper — and every
- * measurement in the words is a fraction of this number, so all three are the same picture. Measuring in
- * the bitmap's own pixels made the line breaks depend on the size asked for: the card fitted a line the
- * preview did not, and opening a wall re-broke it.
+ * A wall is asked for at several sizes — a card, a prefetched neighbour, a screen-wide preview, a
+ * wallpaper — and every measurement in the words is a fraction of this number, so all of them are the
+ * same picture. Measuring in the bitmap's own pixels made the line breaks depend on the size asked for:
+ * the card fitted a line the preview did not, and opening a wall re-broke it.
  */
 private const val REF_W = 1080
 
@@ -854,7 +852,10 @@ private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int) {
         // grain
         val strength = when (s.texture) { Texture.GRAIN -> 24; Texture.STOIC -> 17; Texture.HAZE -> 11; Texture.SOFT -> 7 }
         val noise = IntArray(256 * 256) { val v = r.nextInt(256); Color.argb(strength, v, v, v) }
-        p.shader = BitmapShader(Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        val grain = BitmapShader(Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        // grain is sized relative to the picture, so a small render and a full one are the same wall, only sharper
+        grain.setLocalMatrix(Matrix().apply { setScale(w / 540f, w / 540f) })
+        p.shader = grain
         c.drawPaint(p)
         p.shader = null
 
@@ -865,9 +866,8 @@ private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int) {
     // -- the words --
 
     fun type() {
-        // 1.10.0 — the words are laid out in a fixed 1080-wide space and the canvas is scaled to the
-        // bitmap, so a card, a preview and a wallpaper are the same picture and a line never re-breaks
-        // because a different size was asked for.
+        // 1.13.0 — the words are laid out in a fixed 1080-wide space and the canvas is scaled to the
+        // bitmap, so every size of the same wall is the same picture and a line never re-breaks.
         val ts = w.toFloat() / REF_W
         val tw = REF_W
         val th = REF_W * h / w.toFloat()
@@ -978,42 +978,3 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap = Wall(ctx, s, w, h).d
 
 /** Thumbnail-sized render, cheap enough for a filmstrip. */
 fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)
-
-/**
- * Rendered cards, kept between swipes. A wall is deterministic from its Spec, so re-showing one
- * should cost nothing. Bounded by heap and deliberately modest: these are ~2.5 MB each and the
- * screen still needs room for the full-size preview.
- */
-private val walls = object : LruCache<String, Bitmap>(
-    // 1.10.0 — a card is drawn at its own width (up to 900 px, ~6 MB), not a fixed 540 (~2.5 MB), so the
-    // same byte budget holds fewer of them. The wheel keeps three on screen; this holds six on a modern phone.
-    (Runtime.getRuntime().maxMemory() / 10).toInt().coerceIn(8 shl 20, 32 shl 20)
-) {
-    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
-}
-
-/**
- * 1.10.0 — at most two walls are drawn at once.
- *
- * A shelf change re-keys the pager, so every visible card asks for its render in the same frame. Each render
- * allocates a handful of full-size bitmaps, and five of those at once on a mid-range phone is a heap spike,
- * a GC pause and the dropped frames that read as jitter. The gate turns the pile-up into a queue.
- */
-private val renderGate = Semaphore(2)
-
-/**
- * 1.11.0 — the same lookup without the render: a wall that has already been drawn paints on the first frame.
- *
- * A pager re-key (a shelf change, a tab change) throws away every composition, so a card started life with no
- * image and painted its own black box for as long as the render took. The bitmap was usually still in the
- * cache from the last visit; nothing was asking for it synchronously. Main thread only, and cheap: an
- * LruCache get.
- */
-fun cachedOrNull(s: Spec, w: Int, h: Int): Bitmap? = walls.get("$s|$w|$h")
-
-/** Same picture as [render], reused when we already have it. Safe to call off the main thread. */
-suspend fun cached(ctx: Context, s: Spec, w: Int, h: Int): Bitmap = renderGate.withPermit {
-    val key = "$s|$w|$h"
-    walls.get(key)?.let { return@withPermit it }
-    render(ctx, s, w, h).also { walls.put(key, it) }
-}

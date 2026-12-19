@@ -144,6 +144,9 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -178,6 +181,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var custom by remember { mutableStateOf<Spec?>(null) }
     var manual by remember { mutableStateOf(false) }
     var seed by remember { mutableStateOf(0) }
+    var seedAt by remember { mutableStateOf(-1 to "") }   // the page a remix belongs to
     var byline by remember { mutableStateOf("") }
     var vary by remember { mutableStateOf(p.getBoolean("vary", false)) }
     var sheet by remember { mutableStateOf("") }
@@ -193,20 +197,26 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudMsg by remember { mutableStateOf("") }
     var configured by remember { mutableStateOf(false) }
-    // 1.10.0 — a plain float, not an Animatable. Every drag event used to launch a coroutine that called
+    // 1.13.0 — a plain float, not an Animatable. Every drag event used to launch a coroutine that called
     // snapTo() on the arc, and snapTo() takes a mutex: the events queued behind each other, the arc lagged
     // behind the finger and the backlog landed out of order — the stutter when a shelf is thrown. A drag is
     // an assignment now; only the release animates.
     var slide by remember { mutableFloatStateOf(0f) } // the whole arc: -1 gone upward, 0 seated, +1 waiting below
-    val cardPxRef = remember { intArrayOf(540) }      // the card's width in px, for the pre-render in goCat
+    val cardPxRef = remember { intArrayOf(540) }      // the card's width in px, for the prefetch and the switch
     val dragRange = with(LocalDensity.current) { 320.dp.toPx() }
 
     val pool = if (tab == "Saved") saved else if (cat == Category.All) quotes else quotes.filter { it.category() == cat }
     val list = pool
     val today = (slot(24) % list.size.coerceAtLeast(1)).toInt()
     val pager = key(tab, cat, list.size) { rememberPagerState(if (tab == "Discover") today else 0) { list.size } }
+    // Draw the neighbours before they are swiped to, so a card is never blank when it arrives.
+    LaunchedEffect(pager.currentPage, list, tab) {
+        if (tab == "Create") return@LaunchedEffect
+        val w = cardPxRef[0]
+        listOf(0, 1, -1, 2, -2, 3, -3).forEach { d -> list.getOrNull(pager.currentPage + d)?.let { prefetchWall(ctx, it, w) } }
+    }
     val base = if (tab == "Create") custom else list.getOrNull(pager.currentPage)
-    val current = base?.let { if (seed == 0) it else it.copy(seed = seed) }
+    val current = base?.let { if (seed == 0 || seedAt != (pager.currentPage to tab)) it else it.copy(seed = seed) }
     val imeUp = WindowInsets.isImeVisible
     // The set-wallpaper dock belongs to a wall you are looking at, not to the shelf of them.
     val showDock = !imeUp && !(tab == "Create" && !composing)
@@ -307,15 +317,16 @@ fun Home(onEditProfile: () -> Unit = {}) {
         val next = to ?: Category.entries[(cat.ordinal + dir + n) % n]
         if (next == cat) return
         switching = true
+        val target = if (next == Category.All) quotes else quotes.filter { it.category() == next }
+        val first = (slot(24) % target.size.coerceAtLeast(1)).toInt()
+        // 1.13.0 — the size the pager asks for, not a fixed 540: a pre-draw at a size the card never asks
+        // for fills the cache with something nobody reads, and the arc still arrives empty.
+        val pw = cardPxRef[0]
+        val drawing = (-1..1).mapNotNull { target.getOrNull(first + it) }
+            .map { sp -> scope.async { wall(ctx, sp, pw, (pw * 1170f / 540f).toInt()) } }
         scope.launch {
-            // 1.11.0 — draw the shelf we are going to before the one we are on leaves. The switch is 1.2 s of
-            // motion; the incoming card has that long to be ready, instead of arriving as an empty box.
-            val into = if (next == Category.All) quotes else quotes.filter { it.category() == next }
-            into.firstOrNull()?.let { first ->
-                val w = cardPxRef[0]
-                runCatching { cached(ctx, first, w, (w / RATIO).roundToInt()) }
-            }
             animate(slide, -dir.toFloat(), animationSpec = tween(360, easing = FastOutLinearInEasing)) { x, _ -> slide = x }
+            withTimeoutOrNull(900) { drawing.awaitAll() }   // never bring an empty arc in
             cat = next; seed = 0
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             slide = dir.toFloat()
@@ -328,30 +339,22 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val intro by animateFloatAsState(if (shown) 1f else 0f, tween(1400, easing = FastOutSlowInEasing), label = "intro")
-    // 1.11.0 — from .45, not 0: a tab change re-keys the pager, so a fade from zero faded in black cards.
+    // 1.13.0 — from .45, not 0: a tab change re-keys the pager, so a fade from zero faded in cards that had
+    // not been drawn yet, which reads as the screen going black and coming back.
     val heroAlpha = remember(tab) { Animatable(.45f) }
     LaunchedEffect(tab) { heroAlpha.animateTo(1f, tween(900)) }
     val mood = current?.mood ?: Mood.REFLECT
-    // 1.10.0 — the light is a field, not a wash. The two colours arrive on different clocks (a wall's mood
-    // is a colour, and a colour that snaps is a flash), the two breaths run on periods that never come back
-    // into step (9 s and 13 s), and a counter-light comes up from under the poster so it sits in a room.
-    val glow by animateColorAsState(mood.glow(), tween(2400, easing = Cine), label = "glow")
-    val deep by animateColorAsState(mood.deep(), tween(3000, easing = Cine), label = "deep")
+    val glow by animateColorAsState(mood.glow(), tween(1800), label = "glow")
+    val deep by animateColorAsState(mood.deep(), tween(1800), label = "deep")
     val breathe = rememberInfiniteTransition(label = "breathe")
-    val pulse by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-    val swell by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "swell")
+    val pulse by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
 
     Box(
         Modifier.fillMaxSize().background(Ink).drawBehind {
-            // the deep end of the mood, from the top, breathing on the slow clock
-            drawRect(Brush.verticalGradient(listOf(deep.copy(alpha = .30f + .08f * swell), Color.Transparent), startY = 0f, endY = size.height * .85f))
-            // the counter-light: the same mood coming up from under the dock, so the field has a floor
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, glow.copy(alpha = .06f + .05f * pulse)), startY = size.height * .58f, endY = size.height))
-            // the high glow drifts a little and breathes in size, so the light is never quite still
-            val cx = size.width * (.5f + .018f * (pulse - .5f))
-            val cy = size.height * (.40f + .012f * (swell - .5f))
-            val r = size.width * (1.0f + .22f * pulse)
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .18f + .10f * swell), Color.Transparent), center = Offset(cx, cy), radius = r), radius = r, center = Offset(cx, cy))
+            drawRect(Brush.verticalGradient(listOf(deep.copy(alpha = .34f), Color.Transparent), startY = 0f, endY = size.height * .85f))
+            val c = Offset(size.width / 2f, size.height * .40f)
+            val r = size.width * (1.0f + .2f * pulse)
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .20f + .08f * pulse), Color.Transparent), center = c, radius = r), radius = r, center = c)
         }
     ) {
         val header: @Composable () -> Unit = {
@@ -380,9 +383,9 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     )
                     .padding(vertical = 6.dp)
                     .graphicsLayer {
-                        // 1.11.0 — was `1f - |slide|`: at the crossover of a shelf switch the whole stage hit
-                        // zero and the screen went black for as long as the incoming arc took to render. The
-                        // arc still leaves (it also travels .35 of the height); it just does not dissolve.
+                        // 1.13.0 — was `1f - |slide|`: at the crossover of a shelf switch the stage hit zero
+                        // and the screen went black until the incoming arc was drawn. The arc still leaves (it
+                        // also travels .35 of the height); it just does not dissolve.
                         alpha = heroAlpha.value * (1f - .82f * slide.absoluteValue)
                         translationY = slide * size.height * .35f
                     },
@@ -392,7 +395,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                 // the card's own width in pixels, clamped: below 540 is a visible upscale, above 900 is
                 // memory the full-screen preview needs (each card is w × w/RATIO × 4 bytes)
                 val cardPx = with(LocalDensity.current) { pageW.toPx() }.roundToInt().coerceIn(540, 900)
-                cardPxRef[0] = cardPx   // a plain array write: goCat needs the size, and this must not recompose
+                cardPxRef[0] = cardPx   // a plain array write: the prefetch needs it, and this must not recompose
                 val gap = 16.dp
                 when {
                     tab == "Create" && !composing -> MyWalls(mine, pageW, cardPx) { s, r, b -> zoom = ZoomReq(s, r, b) }
@@ -403,7 +406,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     else -> HorizontalPager(
                         pager, Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = (maxWidth - pageW) / 2),
-                        pageSize = PageSize.Fixed(pageW), pageSpacing = gap,
+                        pageSize = PageSize.Fixed(pageW), pageSpacing = gap, beyondViewportPageCount = 2,
                         flingBehavior = PagerDefaults.flingBehavior(
                             state = pager,
                             pagerSnapDistance = PagerSnapDistance.atMost(3),
@@ -430,8 +433,6 @@ fun Home(onEditProfile: () -> Unit = {}) {
                             contentAlignment = Alignment.Center
                         ) {
                             Preview(
-                                // 1.11.0 — no `lowRes` here: flipping a card to half resolution as it crossed
-                                // the centre re-rendered it mid-swipe, which read as the wall regenerating.
                                 spec, Modifier.fillMaxWidth(), px = cardPx,
                                 shift = { ((pager.currentPage - page) + pager.currentPageOffsetFraction) * 36f },
                                 onOpen = { r, b ->
@@ -454,7 +455,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
             val tools: @Composable () -> Unit = {
                 Tools(
                     kept, ready, style = true,
-                    onRemix = { seed++ },
+                    onRemix = { seed++; seedAt = pager.currentPage to tab },
                     onKeep = { current?.let { if (tab == "Create") saveCreation(it) else keep(it) } },
                     onExport = { current?.let { s -> run("Saved to Pictures") { save(ctx, s) } } },
                     onStyle = {
@@ -637,35 +638,24 @@ fun Preview(
     onOpen: ((Rect, ImageBitmap?) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
-    // 1.10.0 — the card is drawn at the width it is shown at. A fixed 540 was stretched into an 800–1,100 px
-    // card: a 1.5–2× upscale, which is why small caps turned to mush ("UNSENT" read as "UNSET"). The type is
-    // laid out in reference space now, so a bigger bitmap is the same picture, only sharper.
-    val big = px.coerceIn(360, 900)
-    val mid = (big / 2).coerceAtLeast(216)          // a card at the rim: faded, tilted, never read
-    val tiny = (big / 4).coerceAtLeast(120)         // the placeholder that beats an empty card
-    // 1.11.0 — a wall that was drawn once paints on the very first frame. A pager re-key (a shelf change, a
-    // tab change) throws away the composition, and a card used to start life empty and paint its own black
-    // box until the render landed: that black box, mid-switch, is the flicker. The bitmap is usually still in
-    // the cache from the last visit — nothing was asking for it synchronously.
-    val seeded = remember(s, lowRes, big) {
-        val w = if (lowRes) mid else big
-        cachedOrNull(s, w, (w / RATIO).roundToInt())?.asImageBitmap()
+    // 1.13.0 — the card is drawn at the width it is shown at. A fixed 540 was stretched into an 800–1,100 px
+    // card: a 1.5–2× upscale, which is why small caps turned to mush ("UNSENT" read as "UNSET"). The words
+    // are laid out in reference space (Art.kt), so a bigger bitmap is the same picture, only sharper.
+    val rw = if (lowRes) (px / 4).coerceIn(126, 300) else px.coerceIn(360, 900)
+    val rh = (rw * 1170f / 540f).toInt()
+    // Already drawn? Show it on the first frame. Otherwise keep what is there until the new one is ready:
+    // a card is never blanked, and a swap is one frame, not a fade through black.
+    var img by remember { mutableStateOf(peekWall(s, rw, rh)?.asImageBitmap()) }
+    val fade = remember { Animatable(if (img != null) 1f else 0f) }
+    LaunchedEffect(s, rw) {
+        peekWall(s, rw, rh)?.let { img = it.asImageBitmap(); return@LaunchedEffect }
+        if (debounce) delay(140)
+        img = wall(ctx, s, rw, rh, mini = lowRes).asImageBitmap()
     }
-    val img by produceState<ImageBitmap?>(seeded, s, lowRes, big) {
-        if (value != null) return@produceState      // already the real thing: nothing to do
-        suspend fun at(w: Int) = withContext(Dispatchers.Default) {
-            cached(ctx, s, w, (w / RATIO).roundToInt()).asImageBitmap()
-        }
-        if (lowRes) { value = at(mid); return@produceState }
-        // A small render first (a few ms) so a fast swipe never lands on an empty card, then the real
-        // one after a short pause: pages that scroll past never pay for it.
-        value = at(tiny)
-        delay(if (debounce) 140 else 60)
-        value = at(big)
-    }
+    LaunchedEffect(img != null) { if (img != null && fade.value < 1f) fade.animateTo(1f, tween(380)) }
     val where = remember { arrayOfNulls<LayoutCoordinates>(1) } // not state: must not recompose per frame
     Box(
-        // 1.11.0 — a card with no image yet is the mood's own deep colour, not a hole: a poster waiting to be
+        // 1.13.0 — a card with no image yet is the mood's own deep colour, not a hole: a poster waiting to be
         // printed reads as dark paper, where #0A0A0A read as a missing card.
         modifier.aspectRatio(RATIO).clip(CARD).background(s.mood.deep().copy(alpha = .55f))
             .border(1.dp, Paper.copy(alpha = .08f), CARD)
@@ -677,11 +667,11 @@ fun Preview(
             )
     ) {
         // Parallax: the art lags the card, so the frame reads as a window.
-        Crossfade(
-            img, Modifier.fillMaxSize().graphicsLayer { translationX = shift(); scaleX = 1.08f; scaleY = 1.08f },
-            tween(160), label = "wall"   // a focus pull from the placeholder, not a second render arriving
-        ) { b ->
-            if (b != null) Image(b, s.text, Modifier.fillMaxSize())
+        img?.let { b ->
+            Image(
+                b, s.text,
+                Modifier.fillMaxSize().graphicsLayer { alpha = fade.value; translationX = shift(); scaleX = 1.08f; scaleY = 1.08f }
+            )
         }
     }
 }
@@ -707,7 +697,8 @@ private fun Zoom(
     var chrome by remember { mutableStateOf(true) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
     val big by produceState<ImageBitmap?>(null, z.spec) {
-        value = withContext(Dispatchers.Default) { preview(ctx, z.spec).asImageBitmap() }
+        val (pw, ph) = previewSize(ctx)
+        value = wall(ctx, z.spec, pw, ph).asImageBitmap()
     }
     val drift by rememberInfiniteTransition(label = "drift")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(18000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "driftv")
@@ -781,7 +772,7 @@ private fun Zoom(
                     val sc = lerp(1.08f, 1f, t) * (1f + .06f * drift * t)
                     scaleX = sc; scaleY = sc
                 },
-                tween(700), label = "zoomimg"
+                tween(350), label = "zoomimg"
             ) { b -> if (b != null) Image(b, z.spec.text, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
 
@@ -795,10 +786,8 @@ private fun Zoom(
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        // 1.10.0 — the author and the memory line were repeated here, over the wall that already
-                        // prints both: a second name a few pixels under the first. The chrome says what the wall
-                        // cannot — which mood, which scene, which hour — and leaves the signing to the artwork.
-                        Txt("${z.spec.mood.name}  ·  ${z.spec.pattern.name}  ·  ${z.spec.hour.name}", 12f, 700, alpha = .55f, track = .14f, maxLines = 1)
+                        Txt(z.spec.author.ifEmpty { "Yours" }, 24f, 600, alpha = .92f, serif = true)
+                        Txt(z.spec.memory(), 15f, 500, alpha = .6f, serif = true, maxLines = 1)
                     }
                     Txt(if (kept) "Saved" else "Save", 15f, 700, alpha = if (kept) 1f else .7f,
                         modifier = Modifier.tap { if (chromeA > .5f) onKeep() }.padding(vertical = 14.dp, horizontal = 4.dp))
@@ -859,9 +848,9 @@ fun Caption(s: Spec?, index: Int, total: Int, tools: @Composable () -> Unit) =
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AnimatedContent(
                 line.first, Modifier.weight(1f).clipToBounds(),
-                // 1.12.0 — 700 ms in / 300 ms out per page meant the caption trailed the card by most of a
-                // second while the wheel turned, and restarted on every step of a scrub. 240 / 140 tracks it.
                 transitionSpec = {
+                    // 1.13.0 — 700 ms in / 300 ms out per page meant the caption trailed the card by most of a
+                    // second while the wheel turned, and restarted on every step of a scrub. 240 / 140 tracks it.
                     (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 4 }) togetherWith
                         (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
                 }, label = "name"
@@ -1197,9 +1186,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun SceneThumb(s: Spec, on: Boolean, label: String, onClick: () -> Unit) {
     val ctx = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, s) {
-        value = withContext(Dispatchers.Default) { cached(ctx, s, 126, 273).asImageBitmap() }
-    }
+    var img by remember { mutableStateOf(peekWall(s, 126, 273)?.asImageBitmap()) }
+    LaunchedEffect(s) { img = wall(ctx, s, 126, 273, mini = true).asImageBitmap() }
     val ring by animateFloatAsState(if (on) 1f else 0f, tween(300), label = "ring")
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.press(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
