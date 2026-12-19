@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.10 — build 16 — 2026-12-19
+
+### New
+- depth, layout, face and hour on every wall, and an ambient light that breathes (1.10) (f38e5b7)
+
 ## v1.9 — build 15 — 2026-12-19
 
 ### Fixed
