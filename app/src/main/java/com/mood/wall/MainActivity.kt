@@ -20,7 +20,7 @@ fun prefs(ctx: Context) = ctx.getSharedPreferences("mood", 0)
 fun favs(ctx: Context) = prefs(ctx).getStringSet("favs", emptySet())!!.sorted().mapNotNull(::decode)
 
 /**
- * The screen as the wallpaper sees it. 1.9.0 — one source for both, because the preview and the wallpaper
+ * The screen as the wallpaper sees it. 1.10.0 — one source for both, because the preview and the wallpaper
  * used to disagree: the preview was rendered at a fixed 540:1170 (2.1667) and the wallpaper at the screen's
  * own shape (2.2222 on a 1080×2400 phone), so the type block sat at a different height in each and the wall
  * you set was not the wall you approved.
@@ -78,7 +78,10 @@ class Rotate(c: Context, p: WorkerParameters) : Worker(c, p) {
         val hours = p.getLong("h", 0)
         if (hours > 0 && p.getLong("last", -1) != slot(hours)) {
             val list = (if (p.getBoolean("onlyFavs", false)) favs(applicationContext) else emptyList()).ifEmpty { quotes }
-            apply(applicationContext, list[(slot(hours) % list.size).toInt()], p.getInt("target", 3))
+            val pick = list[(slot(hours) % list.size).toInt()]
+            // "Vary the look": same words, a different scene and hour every slot
+            val spec = if (p.getBoolean("vary", false)) pick.copy(seed = (slot(hours) % 9000).toInt() + 1) else pick
+            apply(applicationContext, spec, p.getInt("target", 3))
             p.edit().putLong("last", slot(hours)).apply()
         }
         Result.success()

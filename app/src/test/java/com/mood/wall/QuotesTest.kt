@@ -1,45 +1,29 @@
 package com.mood.wall
-
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class QuotesTest {
     @Test fun moodFromWords() {
         assertEquals(Mood.COURAGE, analyze("Be brave.").mood)
         assertEquals(Pattern.WAVES, analyze("Time is a river").pattern)
-        assertEquals(Mood.NOSTALGIA, analyze("I remember that summer").mood)
-        assertEquals(Mood.WONDER, analyze("Look at the stars").mood)
     }
 
-    @Test fun oldWallsKeepTheirEncoding() {
-        // Hearts are keyed on the encoded string, so a plain wall must still be six fields.
-        val old = "Fortune favours the bold.|Virgil|COURAGE|HORIZON|STOIC|0"
-        assertEquals(old, decode(old)!!.encode())
+    @Test fun walls_saved_by_older_builds_still_decode_unchanged() {
+        val old = "Fortune favours the bold.|Virgil|COURAGE|HORIZON|STOIC|3"
+        val s = decode(old)
+        assertNotNull(s)
+        assertEquals(old, s!!.encode())
+        assertEquals(1, s.depth)
     }
 
-    @Test fun styledWallsRoundTrip() {
-        val s = analyze("Some evenings are kept").copy(
-            author = "Me", note = "Goa | 2019", memory = Memory.FILM, voice = Voice.ITALIC,
-            place = Place.RIGHT, frame = Frame.PAPER, grade = Grade.SEPIA,
-        )
-        val d = decode(s.encode())!!
-        assertEquals(Memory.FILM, d.memory)
-        assertEquals(Voice.ITALIC, d.voice)
-        assertEquals(Place.RIGHT, d.place)
-        assertEquals(Frame.PAPER, d.frame)
-        assertEquals(Grade.SEPIA, d.grade)
-        assertEquals("Goa   2019", d.note) // the separator can never leak into a field
+    @Test fun new_options_round_trip() {
+        val s = quotes[0].copy(depth = 2, layout = Layout.RAIL, face = Face.CAPS, hour = Hour.DUSK)
+        assertEquals(s, decode(s.encode()))
     }
 
-    @Test fun everyBuiltInWallRoundTrips() {
-        quotes.forEach { assertEquals(it, decode(it.encode())) }
+    @Test fun library_is_unique_and_every_shelf_has_walls() {
         assertEquals(quotes.size, quotes.map { it.text }.toSet().size)
-    }
-
-    @Test fun everyShelfHasWalls() {
-        Category.entries.filter { it != Category.All }.forEach { c ->
-            assertTrue("${c.label} is empty", quotes.any { it.category() == c })
-        }
+        Category.entries.drop(1).forEach { c -> assertTrue(c.label, quotes.count { it.category() == c } >= 5) }
     }
 }

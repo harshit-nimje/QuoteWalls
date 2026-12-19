@@ -1,26 +1,15 @@
 package com.mood.wall
 
-enum class Mood { CALM, HOPE, COURAGE, REFLECT, NOSTALGIA, WONDER, LONGING }      // colour
-enum class Pattern {
-    WAVES, DEPTH, BOKEH, HORIZON, AURORA, PEAKS, ECLIPSE, SILK, BLOOM, ASH,
-    LANTERNS, RAIN, FOG, STARS, LEAK, EMBERS, PATH, POLAROID,
-}
+enum class Mood { CALM, HOPE, COURAGE, REFLECT, LONGING, WONDER }      // colour
+enum class Pattern { WAVES, DEPTH, BOKEH, HORIZON, AURORA, PEAKS, ECLIPSE, SILK, BLOOM, ASH, RAIN, WINDOW, STARS, DUNES, EMBER, LEAK }
 enum class Texture { GRAIN, HAZE, SOFT, STOIC }       // texture
-
-/** How the wall is remembered. AUTO picks one from the quote, so the shelf is never uniform. */
-enum class Memory { AUTO, CLEAN, FADED, FILM, DREAM, ECHO, DOUBLE }
-/** A colour grade laid over the mood. AUTO leaves the mood alone. */
-enum class Grade { AUTO, WARM, COOL, MONO, SEPIA, ROSE, MIDNIGHT }
-/** Who is speaking. */
-enum class Voice { AUTO, SERIF, ITALIC, SANS, WHISPER }
-/** Where the words sit. */
-enum class Place { AUTO, LOWER, CENTER, RAIL, RIGHT, QUIET }
-/** What surrounds the picture. */
-enum class Frame { AUTO, NONE, HAIRLINE, PAPER, VIEWFINDER }
+enum class Hour { AUTO, DAWN, DAY, GOLDEN, DUSK, NIGHT }   // when the memory happened
+enum class Layout { AUTO, LOWER, CENTER, RAIL }            // where the words sit
+enum class Face { SERIF, SANS, CAPS }                      // how the words look
 
 /** The wall's shelves. Derived from mood, so custom quotes land somewhere sensible. */
 enum class Category(val label: String) {
-    All("All"), Still("Still"), Brave("Brave"), Recall("Recall"), Hope("Hope"), Fond("Fond"), Wonder("Wonder")
+    All("All"), Still("Still"), Brave("Brave"), Recall("Recall"), Hope("Hope"), Wonder("Wonder"), Yearn("Yearn")
 }
 
 fun categoryOf(m: Mood): Category = when (m) {
@@ -28,206 +17,221 @@ fun categoryOf(m: Mood): Category = when (m) {
     Mood.COURAGE -> Category.Brave
     Mood.REFLECT -> Category.Recall
     Mood.HOPE -> Category.Hope
-    Mood.NOSTALGIA, Mood.LONGING -> Category.Fond
     Mood.WONDER -> Category.Wonder
+    Mood.LONGING -> Category.Yearn
 }
 
 fun Spec.category() = categoryOf(mood)
 
 /**
- * One wall, as data. The first six fields are the original format; the rest are optional extras that
- * are written only when they differ from AUTO, so walls saved by older builds keep the exact same
- * encoded string (saved hearts still match) and older builds can still read newer walls.
+ * One wall. The first six fields are the original format; the rest are optional and only written
+ * when they differ from the default, so walls saved by older builds decode (and re-encode) unchanged.
+ *
+ * depth: 0 flat, 1 layered, 2 deep (fog, rays, a near foreground out of focus).
  */
 data class Spec(
-    val text: String, val author: String, val mood: Mood, val pattern: Pattern, val texture: Texture, val seed: Int = 0,
-    val memory: Memory = Memory.AUTO, val grade: Grade = Grade.AUTO, val voice: Voice = Voice.AUTO,
-    val place: Place = Place.AUTO, val frame: Frame = Frame.AUTO, val note: String = "",
+    val text: String, val author: String, val mood: Mood, val pattern: Pattern, val texture: Texture,
+    val seed: Int = 0,
+    val depth: Int = 1, val layout: Layout = Layout.AUTO, val face: Face = Face.SERIF, val hour: Hour = Hour.AUTO,
 ) {
-    private fun clean(v: String) = v.replace("|", " ").replace("\n", " ")
-
     fun encode(): String {
-        val base = listOf(text.replace("|", " "), author, mood, pattern, texture, seed)
-        val plain = memory == Memory.AUTO && grade == Grade.AUTO && voice == Voice.AUTO &&
-            place == Place.AUTO && frame == Frame.AUTO && note.isEmpty()
-        return (if (plain) base else base + listOf(memory, grade, voice, place, frame, clean(note))).joinToString("|")
+        val base = listOf(text.replace("|", " "), author.replace("|", " "), mood, pattern, texture, seed)
+        val extra = depth != 1 || layout != Layout.AUTO || face != Face.SERIF || hour != Hour.AUTO
+        return (if (extra) base + listOf(depth, layout, face, hour) else base).joinToString("|")
     }
-
-    /** Everything about the look, none of the words: used to keep a style while the text is being edited. */
-    fun styledLike(o: Spec) = copy(
-        mood = o.mood, pattern = o.pattern, texture = o.texture, memory = o.memory, grade = o.grade,
-        voice = o.voice, place = o.place, frame = o.frame, author = o.author, note = o.note, seed = o.seed,
-    )
 }
-
-private inline fun <reified T : Enum<T>> enumOr(v: String, d: T): T = runCatching { enumValueOf<T>(v) }.getOrDefault(d)
 
 fun decode(s: String) = runCatching {
-    val f = s.split("|")
-    val base = Spec(f[0], f[1], Mood.valueOf(f[2]), Pattern.valueOf(f[3]), Texture.valueOf(f[4]), f[5].toInt())
-    if (f.size < 12) base else base.copy(
-        memory = enumOr(f[6], Memory.AUTO), grade = enumOr(f[7], Grade.AUTO), voice = enumOr(f[8], Voice.AUTO),
-        place = enumOr(f[9], Place.AUTO), frame = enumOr(f[10], Frame.AUTO), note = f[11],
-    )
+    s.split("|").let { f ->
+        Spec(
+            f[0], f[1], Mood.valueOf(f[2]), Pattern.valueOf(f[3]), Texture.valueOf(f[4]), f[5].toInt(),
+            depth = f.getOrNull(6)?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
+            layout = f.getOrNull(7)?.let { v -> runCatching { Layout.valueOf(v) }.getOrNull() } ?: Layout.AUTO,
+            face = f.getOrNull(8)?.let { v -> runCatching { Face.valueOf(v) }.getOrNull() } ?: Face.SERIF,
+            hour = f.getOrNull(9)?.let { v -> runCatching { Hour.valueOf(v) }.getOrNull() } ?: Hour.AUTO,
+        )
+    }
 }.getOrNull()
 
-private val legacyQuotes = listOf(
-    Spec("Adopt the pace of nature: her secret is patience.", "Emerson", Mood.CALM, Pattern.WAVES, Texture.HAZE),
-    Spec("We suffer more often in imagination than in reality.", "Seneca", Mood.REFLECT, Pattern.DEPTH, Texture.GRAIN),
-    Spec("Fortune favours the bold.", "Virgil", Mood.COURAGE, Pattern.HORIZON, Texture.STOIC),
-    Spec("Nothing great was ever achieved without enthusiasm.", "Emerson", Mood.HOPE, Pattern.BOKEH, Texture.SOFT),
-    Spec("He who has a why to live can bear almost any how.", "Nietzsche", Mood.COURAGE, Pattern.DEPTH, Texture.GRAIN),
-    Spec("Our doubts are traitors.", "Shakespeare", Mood.HOPE, Pattern.HORIZON, Texture.HAZE),
-    Spec("Very little is needed to make a happy life.", "Marcus Aurelius", Mood.CALM, Pattern.BOKEH, Texture.SOFT),
-) + listOf(
-    "What you do speaks so loudly that I cannot hear what you say." to "Emerson",
-    "Luck is what happens when preparation meets opportunity." to "Seneca",
-    "Difficulties strengthen the mind, as labour does the body." to "Seneca",
-    "The soul is dyed the colour of its thoughts." to "Marcus Aurelius",
-    "The impediment to action advances action." to "Marcus Aurelius",
-    "First say to yourself what you would be, then do what you have to do." to "Epictetus",
-    "No great thing is created suddenly." to "Epictetus",
-    "Well begun is half done." to "Aristotle",
-    "No one steps into the same river twice." to "Heraclitus",
-    "Our life is frittered away by detail." to "Thoreau",
-    "Only that day dawns to which we are awake." to "Thoreau",
-    "To thine own self be true." to "Shakespeare",
-    "How far that little candle throws his beams." to "Shakespeare",
-    "Whatever you can do, or dream you can, begin it." to "Goethe",
-    "We must cultivate our garden." to "Voltaire",
-    "The heart has its reasons which reason does not know." to "Pascal",
-    "It does not matter how slowly you go so long as you do not stop." to "Confucius",
-    "No bird soars too high, if he soars with his own wings." to "Blake",
-    "A thing of beauty is a joy for ever." to "Keats",
-    "Energy and persistence conquer all things." to "Franklin",
-    "Into each life some rain must fall." to "Longfellow",
-    "Dripping water hollows out stone." to "Ovid"
-).mapIndexed { i, (t, a) ->
-    // % 10, not .size: the legacy shelf was laid out against the original ten patterns, and Pattern grew to
-    // eighteen. Indexing against .size would re-shuffle every wall that already exists.
-    legacyAnalyze(t).copy(author = a, pattern = Pattern.entries[i % 10])
+// ---- Words for the controls -------------------------------------------------------------------
+
+fun Mood.label() = name.lowercase()
+fun Texture.label() = when (this) { Texture.GRAIN -> "film grain"; Texture.HAZE -> "haze"; Texture.SOFT -> "soft"; Texture.STOIC -> "stoic" }
+fun Hour.label() = when (this) {
+    Hour.AUTO -> "auto"; Hour.DAWN -> "dawn"; Hour.DAY -> "overcast"; Hour.GOLDEN -> "golden hour"; Hour.DUSK -> "dusk"; Hour.NIGHT -> "night"
+}
+fun Layout.label() = name.lowercase()
+fun Face.label() = when (this) { Face.SERIF -> "serif"; Face.SANS -> "sans"; Face.CAPS -> "small caps" }
+fun depthLabel(d: Int) = listOf("flat", "layered", "deep")[d.coerceIn(0, 2)]
+fun Pattern.label() = when (this) {
+    Pattern.WAVES -> "water"; Pattern.DEPTH -> "ripples"; Pattern.BOKEH -> "city lights"; Pattern.HORIZON -> "horizon"
+    Pattern.AURORA -> "aurora"; Pattern.PEAKS -> "far hills"; Pattern.ECLIPSE -> "eclipse"; Pattern.SILK -> "silk"
+    Pattern.BLOOM -> "bloom"; Pattern.ASH -> "ash"; Pattern.RAIN -> "rain"; Pattern.WINDOW -> "window"
+    Pattern.STARS -> "stars"; Pattern.DUNES -> "dunes"; Pattern.EMBER -> "embers"; Pattern.LEAK -> "light leak"
 }
 
-private fun q(
-    text: String, author: String, mood: Mood, pattern: Pattern, texture: Texture,
-    memory: Memory = Memory.AUTO, voice: Voice = Voice.AUTO, place: Place = Place.AUTO,
-) = Spec(text, author, mood, pattern, texture, 0, memory, Grade.AUTO, voice, place)
+// ---- Memory: every wall is a place and an hour ------------------------------------------------
 
-/** Walls that are meant to feel like a memory or a thought. Hand-set, so each scene suits its line. */
-private val moments = listOf(
-    q("Memory is the diary that we all carry about with us.", "Oscar Wilde", Mood.NOSTALGIA, Pattern.POLAROID, Texture.GRAIN, Memory.FILM, Voice.ITALIC),
-    q("Time flies over us, but leaves its shadow behind.", "Hawthorne", Mood.NOSTALGIA, Pattern.FOG, Texture.HAZE, Memory.FADED),
-    q("Look back, and smile on perils past.", "Walter Scott", Mood.NOSTALGIA, Pattern.LEAK, Texture.SOFT, Memory.FILM),
-    q("We are such stuff as dreams are made on.", "Shakespeare", Mood.WONDER, Pattern.STARS, Texture.HAZE, Memory.DREAM),
-    q("To see a world in a grain of sand.", "Blake", Mood.WONDER, Pattern.DEPTH, Texture.GRAIN, Memory.DOUBLE),
-    q("Hope is the thing with feathers.", "Dickinson", Mood.HOPE, Pattern.AURORA, Texture.SOFT, Memory.DREAM, Voice.ITALIC),
-    q("Tell all the truth but tell it slant.", "Dickinson", Mood.REFLECT, Pattern.SILK, Texture.GRAIN, Memory.ECHO, Voice.ITALIC),
-    q("Life can only be understood backwards; but it must be lived forwards.", "Kierkegaard", Mood.REFLECT, Pattern.PATH, Texture.GRAIN, Memory.FADED),
-    q("In the depth of winter, I finally learned that within me there lay an invincible summer.", "Camus", Mood.HOPE, Pattern.EMBERS, Texture.STOIC, Memory.FILM),
-    q("Even the darkest night will end and the sun will rise.", "Victor Hugo", Mood.HOPE, Pattern.LEAK, Texture.SOFT, Memory.DREAM),
-    q("Hold fast to dreams, for if dreams die, life is a broken-winged bird.", "Langston Hughes", Mood.LONGING, Pattern.FOG, Texture.HAZE, Memory.DREAM),
-    q("There is no greater sorrow than to recall happiness in times of misery.", "Dante", Mood.LONGING, Pattern.RAIN, Texture.GRAIN, Memory.ECHO),
-    q("The heart wants what it wants.", "Dickinson", Mood.LONGING, Pattern.BLOOM, Texture.SOFT, Memory.DREAM, Voice.WHISPER),
-    q("Do I contradict myself? Very well then I contradict myself.", "Whitman", Mood.REFLECT, Pattern.ECLIPSE, Texture.GRAIN, Memory.DOUBLE),
-    q("I am large, I contain multitudes.", "Whitman", Mood.WONDER, Pattern.STARS, Texture.SOFT, Memory.DOUBLE, Voice.AUTO, Place.CENTER),
-    q("Two roads diverged in a wood, and I took the one less traveled by.", "Frost", Mood.REFLECT, Pattern.PATH, Texture.GRAIN, Memory.FILM),
-    q("We are all in the gutter, but some of us are looking at the stars.", "Oscar Wilde", Mood.WONDER, Pattern.STARS, Texture.GRAIN, Memory.CLEAN),
-    q("One must still have chaos in oneself to be able to give birth to a dancing star.", "Nietzsche", Mood.WONDER, Pattern.STARS, Texture.STOIC, Memory.DREAM),
-    q("Dwell on the beauty of life. Watch the stars, and see yourself running with them.", "Marcus Aurelius", Mood.WONDER, Pattern.STARS, Texture.HAZE, Memory.DREAM),
-    q("Hope springs eternal in the human breast.", "Pope", Mood.HOPE, Pattern.LANTERNS, Texture.SOFT, Memory.DREAM),
-    q("The mind is its own place.", "Milton", Mood.REFLECT, Pattern.DEPTH, Texture.GRAIN, Memory.CLEAN, Voice.WHISPER),
-    q("Nothing is permanent but change.", "Heraclitus", Mood.CALM, Pattern.RAIN, Texture.HAZE, Memory.FADED),
-    q("The unexamined life is not worth living.", "Socrates", Mood.REFLECT, Pattern.ASH, Texture.GRAIN, Memory.FILM, Voice.SANS),
-    q("Sweet are the uses of adversity.", "Shakespeare", Mood.COURAGE, Pattern.EMBERS, Texture.STOIC, Memory.FILM),
-    q("Fall seven times, stand up eight.", "Japanese proverb", Mood.COURAGE, Pattern.PEAKS, Texture.STOIC, Memory.CLEAN, Voice.SANS),
-    q("The darkest hour is just before the dawn.", "Thomas Fuller", Mood.HOPE, Pattern.HORIZON, Texture.SOFT, Memory.DREAM),
-    q("This too shall pass.", "Persian adage", Mood.CALM, Pattern.WAVES, Texture.HAZE, Memory.FADED, Voice.AUTO, Place.QUIET),
-    q("A journey of a thousand miles begins with a single step.", "Lao Tzu", Mood.HOPE, Pattern.PATH, Texture.SOFT, Memory.CLEAN),
-    q("The best way out is always through.", "Frost", Mood.COURAGE, Pattern.PATH, Texture.STOIC, Memory.FILM),
-    q("Silence is the sleep that nourishes wisdom.", "Francis Bacon", Mood.CALM, Pattern.FOG, Texture.HAZE, Memory.FADED, Voice.WHISPER),
-    q("Rest is not idleness.", "John Lubbock", Mood.CALM, Pattern.FOG, Texture.SOFT, Memory.CLEAN, Voice.AUTO, Place.QUIET),
-    q("Nothing in life is to be feared, it is only to be understood.", "Marie Curie", Mood.COURAGE, Pattern.DEPTH, Texture.STOIC, Memory.CLEAN),
-    q("Sweet is the memory of distant friends.", "Washington Irving", Mood.NOSTALGIA, Pattern.LANTERNS, Texture.SOFT, Memory.FILM, Voice.ITALIC),
-    q("Remember me when I am gone away.", "Christina Rossetti", Mood.LONGING, Pattern.FOG, Texture.HAZE, Memory.DREAM, Voice.WHISPER),
-    q("I have been here before, but when or how I cannot tell.", "Dante Gabriel Rossetti", Mood.NOSTALGIA, Pattern.POLAROID, Texture.GRAIN, Memory.ECHO, Voice.ITALIC),
-    q("What is lovely never dies, but passes into other loveliness.", "Thomas Bailey Aldrich", Mood.NOSTALGIA, Pattern.BLOOM, Texture.SOFT, Memory.DREAM),
-    q("Parting is such sweet sorrow.", "Shakespeare", Mood.LONGING, Pattern.LANTERNS, Texture.SOFT, Memory.FILM, Voice.AUTO, Place.QUIET),
-    q("Absence makes the heart grow fonder.", "Thomas Haynes Bayly", Mood.LONGING, Pattern.PATH, Texture.HAZE, Memory.FADED, Voice.ITALIC),
-    q("Tears, idle tears, I know not what they mean.", "Tennyson", Mood.LONGING, Pattern.RAIN, Texture.GRAIN, Memory.ECHO, Voice.ITALIC),
-    q("The old order changeth, yielding place to new.", "Tennyson", Mood.NOSTALGIA, Pattern.HORIZON, Texture.GRAIN, Memory.FADED),
-    q("Wonder is the beginning of wisdom.", "Socrates", Mood.WONDER, Pattern.AURORA, Texture.HAZE, Memory.DREAM),
-    q("Philosophy begins in wonder.", "Plato", Mood.WONDER, Pattern.STARS, Texture.GRAIN, Memory.DOUBLE, Voice.WHISPER),
-    q("I am the master of my fate, I am the captain of my soul.", "Henley", Mood.COURAGE, Pattern.PEAKS, Texture.STOIC, Memory.FILM, Voice.SANS),
+private val hoursFor: Map<Pattern, List<Hour>> = mapOf(
+    Pattern.WAVES to listOf(Hour.GOLDEN, Hour.DUSK, Hour.DAWN),
+    Pattern.DEPTH to listOf(Hour.NIGHT, Hour.DUSK),
+    Pattern.BOKEH to listOf(Hour.NIGHT, Hour.DUSK),
+    Pattern.HORIZON to listOf(Hour.DAWN, Hour.GOLDEN, Hour.DUSK),
+    Pattern.AURORA to listOf(Hour.NIGHT),
+    Pattern.PEAKS to listOf(Hour.DAWN, Hour.DUSK, Hour.DAY),
+    Pattern.ECLIPSE to listOf(Hour.NIGHT, Hour.DUSK),
+    Pattern.SILK to listOf(Hour.DAY, Hour.GOLDEN, Hour.DAWN),
+    Pattern.BLOOM to listOf(Hour.GOLDEN, Hour.DAWN, Hour.DUSK),
+    Pattern.ASH to listOf(Hour.DUSK, Hour.NIGHT, Hour.DAY),
+    Pattern.RAIN to listOf(Hour.DUSK, Hour.NIGHT, Hour.DAY),
+    Pattern.WINDOW to listOf(Hour.GOLDEN, Hour.DAY, Hour.DAWN),
+    Pattern.STARS to listOf(Hour.NIGHT),
+    Pattern.DUNES to listOf(Hour.GOLDEN, Hour.DAWN, Hour.DUSK),
+    Pattern.EMBER to listOf(Hour.NIGHT, Hour.DUSK),
+    Pattern.LEAK to listOf(Hour.GOLDEN, Hour.DUSK, Hour.DAWN),
 )
 
-/** The full shelf: the original library first, in its original order, then the memory walls. */
-val quotes: List<Spec> = legacyQuotes + moments
-
-// The original keyword match. Frozen: the built-in library is derived from it, and hearts are keyed on the result.
-private fun legacyAnalyze(text: String): Spec {
-    val words = text.lowercase().split(Regex("[^a-z]+")).toSet()
-    fun has(s: String) = s.split(" ").any { it in words }
-    val mood = when {
-        has("fear brave bold fight strength courage rise") -> Mood.COURAGE
-        has("hope light dream begin new joy love") -> Mood.HOPE
-        has("peace calm still quiet rest patience") -> Mood.CALM
-        else -> Mood.REFLECT
-    }
-    val pattern = when {
-        has("flow sea change time river patience") -> Pattern.WAVES
-        has("light joy love star dream") -> Pattern.BOKEH
-        has("forward path future rise begin journey") -> Pattern.HORIZON
-        else -> Pattern.DEPTH
-    }
-    val texture = when (mood) { Mood.CALM -> Texture.HAZE; Mood.HOPE -> Texture.SOFT; Mood.COURAGE -> Texture.STOIC; else -> Texture.GRAIN }
-    return Spec(text, "", mood, pattern, texture)
+/** The hour the wall happens in. Auto picks one that suits the scene, stable per quote, new on remix. */
+fun Spec.hourOf(): Hour {
+    if (hour != Hour.AUTO) return hour
+    val opts = hoursFor.getValue(pattern)
+    return opts[((text.hashCode() * 31 + seed) and Int.MAX_VALUE) % opts.size]
 }
 
-/**
- * Reads a line someone typed and guesses how it should feel. Wider than the legacy matcher: seven
- * moods and eighteen scenes, with the choice of scene varied by the text so two quotes of one mood
- * do not collapse onto one picture. Everything it picks can be changed in the style sheet.
- */
+private fun Pattern.phrase() = when (this) {
+    Pattern.WAVES -> "Light on water"; Pattern.DEPTH -> "Ripples, spreading"; Pattern.BOKEH -> "City lights, out of focus"
+    Pattern.HORIZON -> "The edge of the day"; Pattern.AURORA -> "A curtain of light"; Pattern.PEAKS -> "Far hills"
+    Pattern.ECLIPSE -> "The moon, remembered wrong"; Pattern.SILK -> "Cloth in a window"; Pattern.BLOOM -> "A flare at the edge"
+    Pattern.ASH -> "What settles"; Pattern.RAIN -> "Rain on the glass"; Pattern.WINDOW -> "A room, light coming in"
+    Pattern.STARS -> "The sky, as it was"; Pattern.DUNES -> "A long walk, sand"; Pattern.EMBER -> "A fire, going down"
+    Pattern.LEAK -> "An old photograph, light-struck"
+}
+
+private fun Hour.phrase() = when (this) {
+    Hour.DAWN -> "first light"; Hour.DAY -> "an overcast noon"; Hour.GOLDEN -> "late afternoon"
+    Hour.DUSK -> "dusk"; Hour.NIGHT -> "after midnight"; Hour.AUTO -> ""
+}
+
+/** "Light on water — late afternoon". What the wall is a picture of. */
+fun Spec.memory(): String = "${pattern.phrase()} — ${hourOf().phrase()}"
+
+// ---- Library ----------------------------------------------------------------------------------
+
+private fun q(t: String, a: String, m: Mood, p: Pattern, x: Texture) = Spec(t, a, m, p, x)
+
+private val raw = listOf(
+    // Still
+    q("Adopt the pace of nature: her secret is patience.", "Emerson", Mood.CALM, Pattern.WAVES, Texture.HAZE),
+    q("Very little is needed to make a happy life.", "Marcus Aurelius", Mood.CALM, Pattern.WINDOW, Texture.SOFT),
+    q("The woods are lovely, dark and deep.", "Frost", Mood.CALM, Pattern.PEAKS, Texture.HAZE),
+    q("Still waters run deep.", "Proverb", Mood.CALM, Pattern.DEPTH, Texture.HAZE),
+    q("Everything flows.", "Heraclitus", Mood.CALM, Pattern.WAVES, Texture.SOFT),
+    q("We must cultivate our garden.", "Voltaire", Mood.CALM, Pattern.WINDOW, Texture.HAZE),
+    q("It does not matter how slowly you go so long as you do not stop.", "Confucius", Mood.CALM, Pattern.DUNES, Texture.HAZE),
+    // Brave
+    q("Fortune favours the bold.", "Virgil", Mood.COURAGE, Pattern.HORIZON, Texture.STOIC),
+    q("He who has a why to live can bear almost any how.", "Nietzsche", Mood.COURAGE, Pattern.PEAKS, Texture.GRAIN),
+    q("In the depth of winter, I finally learned that within me there lay an invincible summer.", "Camus", Mood.COURAGE, Pattern.EMBER, Texture.STOIC),
+    q("I am not afraid of storms, for I am learning how to sail my ship.", "Louisa May Alcott", Mood.COURAGE, Pattern.WAVES, Texture.STOIC),
+    q("A ship in harbor is safe, but that is not what ships are built for.", "John A. Shedd", Mood.COURAGE, Pattern.HORIZON, Texture.GRAIN),
+    q("Fall seven times, stand up eight.", "Japanese proverb", Mood.COURAGE, Pattern.RAIN, Texture.STOIC),
+    q("The best way out is always through.", "Frost", Mood.COURAGE, Pattern.ASH, Texture.STOIC),
+    q("The impediment to action advances action.", "Marcus Aurelius", Mood.COURAGE, Pattern.PEAKS, Texture.STOIC),
+    q("Difficulties strengthen the mind, as labour does the body.", "Seneca", Mood.COURAGE, Pattern.EMBER, Texture.GRAIN),
+    q("First say to yourself what you would be, then do what you have to do.", "Epictetus", Mood.COURAGE, Pattern.ECLIPSE, Texture.STOIC),
+    q("No bird soars too high, if he soars with his own wings.", "Blake", Mood.COURAGE, Pattern.PEAKS, Texture.SOFT),
+    q("Energy and persistence conquer all things.", "Franklin", Mood.COURAGE, Pattern.EMBER, Texture.GRAIN),
+    // Recall
+    q("We suffer more often in imagination than in reality.", "Seneca", Mood.REFLECT, Pattern.DEPTH, Texture.GRAIN),
+    q("What you do speaks so loudly that I cannot hear what you say.", "Emerson", Mood.REFLECT, Pattern.SILK, Texture.GRAIN),
+    q("The soul is dyed the colour of its thoughts.", "Marcus Aurelius", Mood.REFLECT, Pattern.AURORA, Texture.HAZE),
+    q("To thine own self be true.", "Shakespeare", Mood.REFLECT, Pattern.ECLIPSE, Texture.GRAIN),
+    q("The heart has its reasons which reason does not know.", "Pascal", Mood.REFLECT, Pattern.ASH, Texture.GRAIN),
+    q("Not until we are lost do we begin to understand ourselves.", "Thoreau", Mood.REFLECT, Pattern.DUNES, Texture.GRAIN),
+    q("Our life is frittered away by detail.", "Thoreau", Mood.REFLECT, Pattern.ASH, Texture.GRAIN),
+    q("No one steps into the same river twice.", "Heraclitus", Mood.REFLECT, Pattern.WAVES, Texture.GRAIN),
+    q("One must imagine Sisyphus happy.", "Camus", Mood.REFLECT, Pattern.PEAKS, Texture.STOIC),
+    q("Dripping water hollows out stone.", "Ovid", Mood.REFLECT, Pattern.DEPTH, Texture.STOIC),
+    // Hope
+    q("Nothing great was ever achieved without enthusiasm.", "Emerson", Mood.HOPE, Pattern.BOKEH, Texture.SOFT),
+    q("Our doubts are traitors.", "Shakespeare", Mood.HOPE, Pattern.HORIZON, Texture.HAZE),
+    q("Hope is the thing with feathers that perches in the soul.", "Dickinson", Mood.HOPE, Pattern.BLOOM, Texture.SOFT),
+    q("The night is darkest just before the dawn.", "Thomas Fuller", Mood.HOPE, Pattern.HORIZON, Texture.STOIC),
+    q("Every moment is a fresh beginning.", "T. S. Eliot", Mood.HOPE, Pattern.AURORA, Texture.SOFT),
+    q("Hope springs eternal in the human breast.", "Pope", Mood.HOPE, Pattern.LEAK, Texture.SOFT),
+    q("Well begun is half done.", "Aristotle", Mood.HOPE, Pattern.HORIZON, Texture.SOFT),
+    q("No great thing is created suddenly.", "Epictetus", Mood.HOPE, Pattern.DUNES, Texture.SOFT),
+    q("How far that little candle throws his beams.", "Shakespeare", Mood.HOPE, Pattern.BOKEH, Texture.SOFT),
+    q("Only that day dawns to which we are awake.", "Thoreau", Mood.HOPE, Pattern.HORIZON, Texture.HAZE),
+    q("A thing of beauty is a joy for ever.", "Keats", Mood.HOPE, Pattern.BLOOM, Texture.SOFT),
+    // Wonder
+    q("We are such stuff as dreams are made on.", "Shakespeare", Mood.WONDER, Pattern.STARS, Texture.SOFT),
+    q("We are all in the gutter, but some of us are looking at the stars.", "Wilde", Mood.WONDER, Pattern.STARS, Texture.GRAIN),
+    q("To see a world in a grain of sand.", "Blake", Mood.WONDER, Pattern.DUNES, Texture.HAZE),
+    q("Hold fast to dreams, for if dreams die, life is a broken-winged bird.", "Langston Hughes", Mood.WONDER, Pattern.AURORA, Texture.HAZE),
+    q("Beauty is truth, truth beauty.", "Keats", Mood.WONDER, Pattern.SILK, Texture.SOFT),
+    q("Do I dare disturb the universe?", "T. S. Eliot", Mood.WONDER, Pattern.ECLIPSE, Texture.GRAIN),
+    q("We know what we are, but know not what we may be.", "Shakespeare", Mood.WONDER, Pattern.STARS, Texture.HAZE),
+    q("I wandered lonely as a cloud.", "Wordsworth", Mood.WONDER, Pattern.AURORA, Texture.SOFT),
+    // Yearn
+    q("Memory is the diary that we all carry about with us.", "Wilde", Mood.LONGING, Pattern.LEAK, Texture.GRAIN),
+    q("Life can only be understood backwards; but it must be lived forwards.", "Kierkegaard", Mood.LONGING, Pattern.WAVES, Texture.HAZE),
+    q("There is no greater sorrow than to recall happiness in times of misery.", "Dante", Mood.LONGING, Pattern.RAIN, Texture.GRAIN),
+    q("I have measured out my life with coffee spoons.", "T. S. Eliot", Mood.LONGING, Pattern.WINDOW, Texture.GRAIN),
+    q("The past is never dead. It’s not even past.", "Faulkner", Mood.LONGING, Pattern.ASH, Texture.GRAIN),
+    q("Memory is the treasury and guardian of all things.", "Cicero", Mood.LONGING, Pattern.LEAK, Texture.HAZE),
+    q("Into each life some rain must fall.", "Longfellow", Mood.LONGING, Pattern.RAIN, Texture.HAZE),
+    q("What we call the beginning is often the end.", "T. S. Eliot", Mood.LONGING, Pattern.HORIZON, Texture.HAZE),
+)
+
+/** The shelf order: one from each mood in turn, so "All" never reads as a block of one colour. */
+val quotes: List<Spec> = run {
+    val groups = raw.groupBy { it.mood }.values.map { it.toMutableList() }
+    buildList { while (groups.any { it.isNotEmpty() }) groups.forEach { g -> if (g.isNotEmpty()) add(g.removeAt(0)) } }
+}
+
+// ---- Reading a line of text -------------------------------------------------------------------
+
+/** Scenes that suit each mood, for words with nothing in them to go on. */
+private fun scenesFor(m: Mood) = when (m) {
+    Mood.CALM -> listOf(Pattern.WAVES, Pattern.SILK, Pattern.DUNES, Pattern.WINDOW, Pattern.DEPTH)
+    Mood.HOPE -> listOf(Pattern.BOKEH, Pattern.HORIZON, Pattern.BLOOM, Pattern.WINDOW, Pattern.LEAK)
+    Mood.COURAGE -> listOf(Pattern.PEAKS, Pattern.HORIZON, Pattern.EMBER, Pattern.ECLIPSE, Pattern.RAIN)
+    Mood.REFLECT -> listOf(Pattern.DEPTH, Pattern.ASH, Pattern.RAIN, Pattern.SILK, Pattern.DUNES)
+    Mood.LONGING -> listOf(Pattern.RAIN, Pattern.LEAK, Pattern.WINDOW, Pattern.BLOOM, Pattern.ASH)
+    Mood.WONDER -> listOf(Pattern.STARS, Pattern.AURORA, Pattern.ECLIPSE, Pattern.BOKEH, Pattern.DEPTH)
+}
+
+// shortcut: keyword match, swap for LLM call when nuance matters
 fun analyze(text: String): Spec {
     val words = text.lowercase().split(Regex("[^a-z]+")).toSet()
     fun has(s: String) = s.split(" ").any { it in words }
     val mood = when {
-        has("fear brave bold fight strength courage rise strong stand dare") -> Mood.COURAGE
-        has("remember memory memories past yesterday childhood home summer old") -> Mood.NOSTALGIA
-        has("miss missed longing lonely alone sorrow gone goodbye heart") -> Mood.LONGING
-        has("star stars sky universe moon infinite wonder magic night cosmos") -> Mood.WONDER
-        has("hope light dream dreams begin new joy love dawn morning sun") -> Mood.HOPE
-        has("peace calm still quiet rest patience slow silence breathe") -> Mood.CALM
+        has("fear brave bold fight strength courage rise stand storm") -> Mood.COURAGE
+        has("miss remember memory yesterday childhood home gone past lost") -> Mood.LONGING
+        has("star stars sky universe infinite wonder dream dreams cosmos") -> Mood.WONDER
+        has("hope light begin new joy love morning dawn") -> Mood.HOPE
+        has("peace calm still quiet rest patience slow gentle breathe") -> Mood.CALM
         else -> Mood.REFLECT
     }
-    val h = (text.hashCode() and 0x7fffffff)
-    fun pick(vararg p: Pattern) = p[h % p.size]
+    val h = text.hashCode() and Int.MAX_VALUE
     val pattern = when {
-        has("flow sea change time river patience tide water") -> Pattern.WAVES
-        has("rain cry tears storm weep") -> Pattern.RAIN
-        has("star stars sky night moon universe cosmos") -> Pattern.STARS
-        has("city street lantern lamp lamps evening tonight") -> Pattern.LANTERNS
-        has("path road journey way walk forward future step") -> Pattern.PATH
-        has("fire burn flame ember embers") -> Pattern.EMBERS
-        has("fog mist silence quiet slow") -> Pattern.FOG
-        has("remember memory memories past childhood yesterday photo") -> Pattern.POLAROID
-        has("rise begin dawn morning sun") -> Pattern.HORIZON
-        has("light joy love dream dreams") -> Pattern.BOKEH
-        has("summer golden gold") -> Pattern.LEAK
-        else -> when (mood) {
-            Mood.CALM -> pick(Pattern.FOG, Pattern.WAVES, Pattern.SILK)
-            Mood.HOPE -> pick(Pattern.BLOOM, Pattern.AURORA, Pattern.LEAK)
-            Mood.COURAGE -> pick(Pattern.PEAKS, Pattern.EMBERS, Pattern.DEPTH)
-            Mood.REFLECT -> pick(Pattern.DEPTH, Pattern.ASH, Pattern.ECLIPSE, Pattern.RAIN)
-            Mood.NOSTALGIA -> pick(Pattern.POLAROID, Pattern.LEAK, Pattern.LANTERNS)
-            Mood.WONDER -> pick(Pattern.STARS, Pattern.AURORA, Pattern.ECLIPSE)
-            Mood.LONGING -> pick(Pattern.RAIN, Pattern.FOG, Pattern.BLOOM)
-        }
+        has("rain tears window") -> Pattern.RAIN
+        has("flow sea change time river patience ocean tide water") -> Pattern.WAVES
+        has("moon eclipse") -> Pattern.ECLIPSE
+        has("star stars night sky cosmos") -> Pattern.STARS
+        has("fire burn ember flame") -> Pattern.EMBER
+        has("mountain climb peak summit") -> Pattern.PEAKS
+        has("desert sand walk journey road") -> Pattern.DUNES
+        has("room home house afternoon") -> Pattern.WINDOW
+        has("memory remember yesterday past photograph") -> Pattern.LEAK
+        has("light joy love dream") -> Pattern.BOKEH
+        has("forward path future rise begin morning dawn horizon") -> Pattern.HORIZON
+        else -> scenesFor(mood).let { it[h % it.size] }
     }
     val texture = when (mood) {
         Mood.CALM -> Texture.HAZE; Mood.HOPE -> Texture.SOFT; Mood.COURAGE -> Texture.STOIC
-        Mood.REFLECT -> Texture.GRAIN; Mood.NOSTALGIA -> Texture.GRAIN; Mood.WONDER -> Texture.HAZE
-        Mood.LONGING -> Texture.SOFT
+        Mood.REFLECT -> Texture.GRAIN; Mood.LONGING -> Texture.GRAIN; Mood.WONDER -> Texture.SOFT
     }
     return Spec(text, "", mood, pattern, texture)
 }

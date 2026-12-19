@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -57,7 +58,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -66,7 +66,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -176,6 +178,8 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var custom by remember { mutableStateOf<Spec?>(null) }
     var manual by remember { mutableStateOf(false) }
     var seed by remember { mutableStateOf(0) }
+    var byline by remember { mutableStateOf("") }
+    var vary by remember { mutableStateOf(p.getBoolean("vary", false)) }
     var sheet by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf(0) } // 0 idle, 1 busy, 2 done, 3 failed
     var zoom by remember { mutableStateOf<ZoomReq?>(null) }
@@ -189,10 +193,10 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudMsg by remember { mutableStateOf("") }
     var configured by remember { mutableStateOf(false) }
-    // 1.9.0 — a plain float, not an Animatable. Every drag event used to launch a coroutine that called
+    // 1.10.0 — a plain float, not an Animatable. Every drag event used to launch a coroutine that called
     // snapTo() on the arc, and snapTo() takes a mutex: the events queued behind each other, the arc lagged
-    // behind the finger, and the backlog landed out of order — that is the stutter when a shelf is thrown.
-    // A drag is an assignment now; only the release animates. (The full-screen preview got this fix in 1.8.)
+    // behind the finger and the backlog landed out of order — the stutter when a shelf is thrown. A drag is
+    // an assignment now; only the release animates.
     var slide by remember { mutableFloatStateOf(0f) } // the whole arc: -1 gone upward, 0 seated, +1 waiting below
     val dragRange = with(LocalDensity.current) { 320.dp.toPx() }
 
@@ -206,7 +210,10 @@ fun Home(onEditProfile: () -> Unit = {}) {
     // The set-wallpaper dock belongs to a wall you are looking at, not to the shelf of them.
     val showDock = !imeUp && !(tab == "Create" && !composing)
     // The running head is a bonus tier: on short phones the poster keeps the height instead.
-    val tall = LocalConfiguration.current.screenHeightDp > 700
+    val cfg = LocalConfiguration.current
+    val tall = cfg.screenHeightDp > 700
+    // Landscape phones, tablets and unfolded foldables: controls on the left, the wheel on the right.
+    val wide = cfg.screenWidthDp >= 600 && cfg.screenWidthDp.toFloat() / cfg.screenHeightDp > 1.15f
     val who = p.getString("name", "").orEmpty().ifBlank { "Guest" }
 
     LaunchedEffect(pager.currentPage, tab) { seed = 0 }
@@ -316,31 +323,39 @@ fun Home(onEditProfile: () -> Unit = {}) {
     val heroAlpha = remember(tab) { Animatable(0f) }
     LaunchedEffect(tab) { heroAlpha.animateTo(1f, tween(900)) }
     val mood = current?.mood ?: Mood.REFLECT
-    val glow by animateColorAsState(mood.glow(), tween(1800), label = "glow")
-    val deep by animateColorAsState(mood.deep(), tween(1800), label = "deep")
+    // 1.10.0 — the light is a field, not a wash. The two colours arrive on different clocks (a wall's mood
+    // is a colour, and a colour that snaps is a flash), the two breaths run on periods that never come back
+    // into step (9 s and 13 s), and a counter-light comes up from under the poster so it sits in a room.
+    val glow by animateColorAsState(mood.glow(), tween(2400, easing = Cine), label = "glow")
+    val deep by animateColorAsState(mood.deep(), tween(3000, easing = Cine), label = "deep")
     val breathe = rememberInfiniteTransition(label = "breathe")
-    val pulse by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    val pulse by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    val swell by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "swell")
 
     Box(
         Modifier.fillMaxSize().background(Ink).drawBehind {
-            drawRect(Brush.verticalGradient(listOf(deep.copy(alpha = .34f), Color.Transparent), startY = 0f, endY = size.height * .85f))
-            val c = Offset(size.width / 2f, size.height * .40f)
-            val r = size.width * (1.0f + .2f * pulse)
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .20f + .08f * pulse), Color.Transparent), center = c, radius = r), radius = r, center = c)
+            // the deep end of the mood, from the top, breathing on the slow clock
+            drawRect(Brush.verticalGradient(listOf(deep.copy(alpha = .30f + .08f * swell), Color.Transparent), startY = 0f, endY = size.height * .85f))
+            // the counter-light: the same mood coming up from under the dock, so the field has a floor
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, glow.copy(alpha = .06f + .05f * pulse)), startY = size.height * .58f, endY = size.height))
+            // the high glow drifts a little and breathes in size, so the light is never quite still
+            val cx = size.width * (.5f + .018f * (pulse - .5f))
+            val cy = size.height * (.40f + .012f * (swell - .5f))
+            val r = size.width * (1.0f + .22f * pulse)
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .18f + .10f * swell), Color.Transparent), center = Offset(cx, cy), radius = r), radius = r, center = Offset(cx, cy))
         }
     ) {
-        Column(
-            Modifier.safeDrawingPadding()
-                .graphicsLayer { alpha = intro; translationY = (1f - intro) * 32.dp.toPx() }
-        ) {
+        val header: @Composable () -> Unit = {
             Spacer(Modifier.height(10.dp))
             if (tall) Masthead()
             Tabs(listOf("Discover", "Create", "Saved"), tab, saved.size) { tab = it; seed = 0 }
 
             if (tab == "Discover") CategoryRow(cat) { c -> goCat(if (c.ordinal > cat.ordinal) 1 else -1, c) }
+        }
 
+        val stage: @Composable (Modifier) -> Unit = { mod ->
             BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth()
+                mod.fillMaxWidth()
                     .draggable(
                         rememberDraggableState { dy -> slide = (slide + dy / dragRange).coerceIn(-1f, 1f) },
                         Orientation.Vertical, enabled = tab == "Discover" && !switching,
@@ -369,7 +384,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                 when {
                     tab == "Create" && !composing -> MyWalls(mine, pageW, cardPx) { s, r, b -> zoom = ZoomReq(s, r, b) }
                     tab == "Create" -> current?.let { c ->
-                        Preview(c, Modifier.width(pageW), px = cardPx, onOpen = { r, b -> zoom = ZoomReq(c, r, b) })
+                        Preview(c, Modifier.width(pageW), px = cardPx, debounce = true, onOpen = { r, b -> zoom = ZoomReq(c, r, b) })
                     } ?: Ghost(Modifier.width(pageW))
                     list.isEmpty() -> Empty()
                     else -> HorizontalPager(
@@ -403,6 +418,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                         ) {
                             Preview(
                                 spec, Modifier.fillMaxWidth(), px = cardPx,
+                                lowRes = page != pager.currentPage,
                                 shift = { ((pager.currentPage - page) + pager.currentPageOffsetFraction) * 36f },
                                 onOpen = { r, b ->
                                     // Side cards roll to centre first; the centre card opens.
@@ -415,7 +431,9 @@ fun Home(onEditProfile: () -> Unit = {}) {
                 }
                 if (tab == "Discover") ShelfRail(cat, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
             }
+        }
 
+        val footer: @Composable () -> Unit = {
             val ready = current != null
             val made = current != null && mine.any { it.encode() == current!!.encode() }
             val kept = if (tab == "Create") made else current != null && current in saved
@@ -426,20 +444,27 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     onKeep = { current?.let { if (tab == "Create") saveCreation(it) else keep(it) } },
                     onExport = { current?.let { s -> run("Saved to Pictures") { save(ctx, s) } } },
                     onStyle = {
-                        // Any wall can be made your own: it moves to Create with its look intact.
-                        current?.let { cur ->
-                            custom = cur; input = cur.text; manual = true; composing = true; seed = 0
-                            tab = "Create"; sheet = "style"
+                        if (tab == "Create") sheet = "style"
+                        else current?.let { s0 ->
+                            // make it yours: take this wall into the composer, with its look, and open Style
+                            input = s0.text; byline = s0.author; custom = s0; manual = true
+                            composing = true; tab = "Create"; sheet = "style"
                         }
                     }
                 )
             }
             if (tab == "Create") {
                 if (composing) {
-                    Prompt(input) {
+                    Prompt(
+                        input, byline,
+                        onByline = { byline = it.take(40); custom = custom?.copy(author = byline) }
+                    ) {
                         input = it.take(160)
-                        val a = if (input.isBlank()) null else analyze(input)
-                        custom = if (a != null && manual) custom?.let { c -> a.styledLike(c) } ?: a else a
+                        val a = if (input.isBlank()) null else analyze(input).copy(author = byline)
+                        custom = if (a != null && manual) custom?.let { c ->
+                            a.copy(mood = c.mood, pattern = c.pattern, texture = c.texture, depth = c.depth,
+                                layout = c.layout, face = c.face, hour = c.hour, seed = c.seed)
+                        } ?: a else a
                     }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -456,17 +481,32 @@ fun Home(onEditProfile: () -> Unit = {}) {
                             if (mine.isNotEmpty()) Txt("${mine.size}", 11f, 700, alpha = .35f, track = .1f)
                         }
                         Spacer(Modifier.height(12.dp))
-                        SetButton("Create one", true) { input = ""; custom = null; composing = true }
+                        SetButton("Create one", true) { input = ""; byline = ""; custom = null; manual = false; composing = true }
                     }
                 }
             } else Caption(current, pager.currentPage + 1, list.size, tools)
+        }
 
-            // room for the dock's closed state, which lives in the overlay below
+        val enterMod = Modifier.safeDrawingPadding()
+            .graphicsLayer { alpha = intro; translationY = (1f - intro) * 32.dp.toPx() }
+        if (wide) Row(enterMod) {
+            Column(Modifier.weight(.42f).fillMaxHeight()) {
+                header()
+                Spacer(Modifier.weight(1f))
+                footer()
+                // room for the dock's closed state, which lives in the overlay below
+                if (showDock) Spacer(Modifier.height(84.dp))
+            }
+            stage(Modifier.weight(.58f).fillMaxHeight())
+        } else Column(enterMod) {
+            header()
+            stage(Modifier.weight(1f))
+            footer()
             if (showDock) Spacer(Modifier.height(84.dp))
         }
 
         if (showDock) Dock(
-            open = dock, setOpen = { dock = it }, phase = phase, ready = current != null,
+            open = dock, setOpen = { dock = it }, phase = phase, ready = current != null, wide = wide,
             target = target,
             pickTarget = { target = it + 1; p.edit().putInt("target", target).apply(); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
             autoLabel = if (every == 0L) "Off" else "${every}h",
@@ -487,6 +527,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
         if (sheet.isNotEmpty()) ModalBottomSheet(
             onDismissRequest = { sheet = "" },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetMaxWidth = 560.dp,
             containerColor = Color(0xFF0D0D10), contentColor = Paper,
             scrimColor = Color.Black.copy(alpha = .4f),
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
@@ -496,6 +537,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                 "auto" -> AutoSheet(
                     every, { every = it; schedule(ctx, it) }, onlyFavs,
                     { onlyFavs = it; p.edit().putBoolean("onlyFavs", it).apply() },
+                    vary, { vary = it; p.edit().putBoolean("vary", it).apply() },
                     who, p.getString("email", "").orEmpty(), signedIn
                 ) { sheet = "account" }
 
@@ -550,7 +592,7 @@ fun Tabs(items: List<String>, selected: String, savedCount: Int, pick: (String) 
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp), Alignment.Top) {
         items.forEach { t ->
             val a by animateFloatAsState(if (t == selected) 1f else .3f, tween(600), label = "tab")
-            Row(Modifier.tap { pick(t) }.padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.press { pick(t) }.padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
                 Txt(t, 25f, 800, alpha = a, track = -.03f)
                 // A superscript tally, the way a footnote would sit.
                 if (t == "Saved" && savedCount > 0) Txt("$savedCount", 13f, 600, alpha = a * .8f, serif = true, modifier = Modifier.padding(start = 3.dp, top = 1.dp))
@@ -568,7 +610,7 @@ fun CategoryRow(selected: Category, pick: (Category) -> Unit) =
         Category.entries.forEach { c ->
             val on = c == selected
             val a by animateFloatAsState(if (on) 1f else .28f, tween(450), label = "cat")
-            Box(Modifier.height(48.dp).tap { pick(c) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.height(48.dp).press { pick(c) }, contentAlignment = Alignment.Center) {
                 Txt(c.label, 15f, 700, alpha = a, track = .01f)
             }
         }
@@ -577,19 +619,26 @@ fun CategoryRow(selected: Category, pick: (Category) -> Unit) =
 @Composable
 fun Preview(
     s: Spec, modifier: Modifier = Modifier, px: Int = 540, shift: () -> Float = { 0f },
+    debounce: Boolean = false, lowRes: Boolean = false,
     onOpen: ((Rect, ImageBitmap?) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
-    // 1.9.0 — the card is drawn at the width it is actually shown at. It used to be a fixed 540-wide
-    // bitmap stretched into a ~800 px card on a 1080-wide phone and into ~1,100 px on a 1440-wide one:
-    // every poster was a 1.5–2× upscale, which is why the small caps ("UNSENT") came out as "UNSET".
-    // The type block is laid out in reference space now (Art.kt), so a bigger bitmap is the same picture.
-    val img by produceState<ImageBitmap?>(null, s, px) {
-        delay(80) // debounce typing / fast swipes
-        value = withContext(Dispatchers.Default) {
-            val w = px.coerceIn(360, 900)
+    // 1.10.0 — the card is drawn at the width it is shown at. A fixed 540 was stretched into an 800–1,100 px
+    // card: a 1.5–2× upscale, which is why small caps turned to mush ("UNSENT" read as "UNSET"). The type is
+    // laid out in reference space now, so a bigger bitmap is the same picture, only sharper.
+    val big = px.coerceIn(360, 900)
+    val mid = (big / 2).coerceAtLeast(216)          // a card at the rim: faded, tilted, never read
+    val tiny = (big / 4).coerceAtLeast(120)         // the placeholder that beats an empty card
+    val img by produceState<ImageBitmap?>(null, s, lowRes, big) {
+        suspend fun at(w: Int) = withContext(Dispatchers.Default) {
             cached(ctx, s, w, (w / RATIO).roundToInt()).asImageBitmap()
         }
+        if (lowRes) { value = at(mid); return@produceState }
+        // A small render first (a few ms) so a fast swipe never lands on an empty card, then the real
+        // one after a short pause: pages that scroll past never pay for it.
+        value = at(tiny)
+        delay(if (debounce) 140 else 60)
+        value = at(big)
     }
     val where = remember { arrayOfNulls<LayoutCoordinates>(1) } // not state: must not recompose per frame
     Box(
@@ -605,7 +654,7 @@ fun Preview(
         // Parallax: the art lags the card, so the frame reads as a window.
         Crossfade(
             img, Modifier.fillMaxSize().graphicsLayer { translationX = shift(); scaleX = 1.08f; scaleY = 1.08f },
-            tween(280), label = "wall"   // 1.9.0: was 900 ms — two full bitmaps fading while the wheel moves is overdraw
+            tween(320), label = "wall"   // 1.10.0: two full bitmaps fading while the wheel moves is overdraw
         ) { b ->
             if (b != null) Image(b, s.text, Modifier.fillMaxSize())
         }
@@ -719,10 +768,13 @@ private fun Zoom(
                 .navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 64.dp, bottom = 20.dp)
         ) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-                // 1.9.0 — the author was on this row and on the wall, one on top of the other: the artwork
-                // already signs itself under the quote, so this line was a second "FRANCIS BACON" a few pixels
-                // below the first. The chrome is only what the artwork cannot do — keep it, set it, close it.
-                Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        // 1.10.0 — the author and the memory line were repeated here, over the wall that already
+                        // prints both: a second name a few pixels under the first. The chrome says what the wall
+                        // cannot — which mood, which scene, which hour — and leaves the signing to the artwork.
+                        Txt("${z.spec.mood.name}  ·  ${z.spec.pattern.name}  ·  ${z.spec.hour.name}", 12f, 700, alpha = .55f, track = .14f, maxLines = 1)
+                    }
                     Txt(if (kept) "Saved" else "Save", 15f, 700, alpha = if (kept) 1f else .7f,
                         modifier = Modifier.tap { if (chromeA > .5f) onKeep() }.padding(vertical = 14.dp, horizontal = 4.dp))
                 }
@@ -778,7 +830,7 @@ private fun fit(name: String) = when {
 @Composable
 fun Caption(s: Spec?, index: Int, total: Int, tools: @Composable () -> Unit) =
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 76.dp), verticalArrangement = Arrangement.Bottom) {
-        val line = s?.let { (it.author.ifEmpty { "Yours" }) to "${it.mood.name}  ·  ${it.pattern.name}  ·  ${it.texture.name}" } ?: ("" to "")
+        val line = s?.let { (it.author.ifEmpty { "Yours" }) to it.memory() } ?: ("" to "")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AnimatedContent(
                 line.first, Modifier.weight(1f).clipToBounds(),
@@ -805,7 +857,7 @@ fun Caption(s: Spec?, index: Int, total: Int, tools: @Composable () -> Unit) =
             AnimatedContent(
                 line.second,
                 transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(300)) }, label = "sub"
-            ) { t -> Txt(t, 10f, 700, alpha = .45f, track = .14f, maxLines = 1) }
+            ) { t -> Txt(t, 16f, 500, alpha = .6f, serif = true, maxLines = 1) }
         }
     }
 
@@ -922,7 +974,7 @@ private fun DrawScope.drawGlyph(g: Glyph, on: Boolean, c: Color) {
  */
 @Composable
 fun BoxScope.Dock(
-    open: Boolean, setOpen: (Boolean) -> Unit, phase: Int, ready: Boolean,
+    open: Boolean, setOpen: (Boolean) -> Unit, phase: Int, ready: Boolean, wide: Boolean,
     target: Int, pickTarget: (Int) -> Unit, autoLabel: String, onAuto: () -> Unit, onApply: () -> Unit,
 ) {
     val prog by animateFloatAsState(if (open) 1f else 0f, tween(650, easing = Cine), label = "dock")
@@ -935,7 +987,8 @@ fun BoxScope.Dock(
     val where = listOf("Home", "Lock", "Both")[(target - 1).coerceIn(0, 2)]
     val label = if (phase != 0) listOf("", "Applying…", "Done", "Couldn’t set")[phase] else if (open) "Apply to $where" else "Set wallpaper"
     Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
+        Modifier.align(if (wide) Alignment.BottomStart else Alignment.BottomCenter)
+            .then(if (wide) Modifier.fillMaxWidth(.42f) else Modifier.fillMaxWidth()).safeDrawingPadding()
             .padding(horizontal = (24f - 12f * prog).dp).padding(bottom = (12f - 0f * prog).dp)
             .clip(shape).background(Color(0xFF111114).copy(alpha = prog))
             .border(1.dp, Paper.copy(alpha = .08f * prog), shape)
@@ -980,14 +1033,14 @@ fun FluidSegment(items: List<String>, selected: Int, pick: (Int) -> Unit) {
         Row(Modifier.fillMaxSize().padding(horizontal = pad)) {
             items.forEachIndexed { i, l ->
                 val fg by animateColorAsState(if (i == selected) Ink else Paper.copy(alpha = .6f), tween(300), label = "segfg")
-                Box(Modifier.weight(1f).fillMaxHeight().tap { pick(i) }, contentAlignment = Alignment.Center) { Txt(l, 15f, 700, color = fg) }
+                Box(Modifier.weight(1f).fillMaxHeight().press { pick(i) }, contentAlignment = Alignment.Center) { Txt(l, 15f, 700, color = fg) }
             }
         }
     }
 }
 
 @Composable
-fun Prompt(value: String, onChange: (String) -> Unit) {
+fun Prompt(value: String, byline: String, onByline: (String) -> Unit, onChange: (String) -> Unit) {
     val t = LocalType.current
     val focus = LocalFocusManager.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
@@ -1003,7 +1056,17 @@ fun Prompt(value: String, onChange: (String) -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .14f)))
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.End) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {
+                if (byline.isEmpty()) Txt("— by (optional)", 16f, 600, alpha = .3f, serif = true)
+                BasicTextField(
+                    byline, onByline, Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = Paper.copy(alpha = .85f), fontSize = 16.sp, fontFamily = t.serif, fontWeight = FontWeight(600)),
+                    cursorBrush = SolidColor(Paper), maxLines = 1,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() })
+                )
+            }
             Txt("${value.length} / 160", 11f, 700, alpha = .3f, track = .1f)
         }
     }
@@ -1025,8 +1088,9 @@ fun SetButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 fun AutoSheet(
     every: Long, setEvery: (Long) -> Unit, onlyFavs: Boolean, setOnly: (Boolean) -> Unit,
+    vary: Boolean, setVary: (Boolean) -> Unit,
     who: String, email: String, signedIn: Boolean, onAccount: () -> Unit,
-) = Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)) {
+) = Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)) {
     Txt("Auto change", 34f, 800, track = -.03f)
     Spacer(Modifier.height(6.dp))
     Txt("A new wall, on its own.", 20f, 500, alpha = .55f, serif = true)
@@ -1043,6 +1107,20 @@ fun AutoSheet(
         Txt("Rotate saved only", 17f, 700, modifier = Modifier.weight(1f))
         Switch(
             onlyFavs, setOnly,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Ink, checkedTrackColor = Paper, checkedBorderColor = Paper,
+                uncheckedThumbColor = Paper.copy(alpha = .6f), uncheckedTrackColor = Paper.copy(alpha = .12f),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt("Vary the look", 17f, 700)
+            Txt("Same quote, a new scene each time.", 15f, 500, alpha = .5f, serif = true)
+        }
+        Switch(
+            vary, setVary,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Ink, checkedTrackColor = Paper, checkedBorderColor = Paper,
                 uncheckedThumbColor = Paper.copy(alpha = .6f), uncheckedTrackColor = Paper.copy(alpha = .12f),
@@ -1072,83 +1150,114 @@ fun AutoSheet(
     Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)
 }
 
-private fun surprise(s: Spec): Spec = s.copy(
-    mood = Mood.entries.random(), pattern = Pattern.entries.random(), texture = Texture.entries.random(),
-    memory = Memory.entries.filter { it != Memory.AUTO }.random(), seed = s.seed + 1,
-)
-
-@Composable
-fun StyleSheet(s: Spec, update: (Spec) -> Unit) =
-    Column(
-        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)
-    ) {
-        // The wall stays in view while you change it: the sheet covers the real one.
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-            Preview(s, Modifier.height(210.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Txt("Style", 34f, 800, track = -.03f)
-                Txt("Surprise me", 15f, 700, alpha = .85f, modifier = Modifier.tap { update(surprise(s)) }.padding(vertical = 12.dp))
-                Txt("Reset to auto", 15f, 700, alpha = .45f, modifier = Modifier.tap {
-                    update(s.copy(
-                        memory = Memory.AUTO, grade = Grade.AUTO, voice = Voice.AUTO,
-                        place = Place.AUTO, frame = Frame.AUTO, note = "", seed = 0,
-                    ))
-                }.padding(vertical = 12.dp))
-            }
-        }
-        Spacer(Modifier.height(28.dp))
-        OptionRow("Mood", Mood.entries, s.mood) { update(s.copy(mood = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Scene", Pattern.entries, s.pattern) { update(s.copy(pattern = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Memory", Memory.entries, s.memory) { update(s.copy(memory = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Texture", Texture.entries, s.texture) { update(s.copy(texture = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Colour", Grade.entries, s.grade) { update(s.copy(grade = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Voice", Voice.entries, s.voice) { update(s.copy(voice = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Place", Place.entries, s.place) { update(s.copy(place = it)) }
-        Spacer(Modifier.height(26.dp))
-        OptionRow("Frame", Frame.entries, s.frame) { update(s.copy(frame = it)) }
-        Spacer(Modifier.height(26.dp))
-        LineField("By", s.author, "Who said it", 40) { update(s.copy(author = it)) }
-        Spacer(Modifier.height(22.dp))
-        LineField("Note", s.note, "A place, a night, a year", 32) { update(s.copy(note = it)) }
-        Spacer(Modifier.height(24.dp))
-        Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)
-    }
-
-/** One quiet line of text under a hairline, for the author and the note. */
-@Composable
-fun LineField(title: String, value: String, hint: String, max: Int, onChange: (String) -> Unit) = Column {
-    val t = LocalType.current
-    val focus = LocalFocusManager.current
-    Txt(title.uppercase(), 11f, 700, alpha = .4f, track = .16f)
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Txt(hint, 20f, 600, alpha = .28f, serif = true)
-        BasicTextField(
-            value, { onChange(it.replace("|", " ").take(max)) }, Modifier.fillMaxWidth(),
-            textStyle = TextStyle(color = Paper, fontSize = 20.sp, fontFamily = t.serif, fontWeight = FontWeight(600)),
-            cursorBrush = SolidColor(Paper), singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() })
-        )
-    }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .14f)))
+private fun surprise(s: Spec): Spec {
+    val rnd = kotlin.random.Random(System.nanoTime())
+    return s.copy(
+        mood = Mood.entries.random(rnd), pattern = Pattern.entries.random(rnd), texture = Texture.entries.random(rnd),
+        hour = Hour.entries.random(rnd), depth = rnd.nextInt(3), seed = rnd.nextInt(1, 999)
+    )
 }
 
 @Composable
-fun <T : Enum<T>> OptionRow(title: String, items: List<T>, selected: T, pick: (T) -> Unit) = Column {
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Spacer(Modifier.height(26.dp))
     Txt(title.uppercase(), 11f, 700, alpha = .4f, track = .16f)
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(22.dp)) {
+    Spacer(Modifier.height(12.dp))
+    content()
+}
+
+/** A live thumbnail of the wall with one setting changed: you choose by looking, not by name. */
+@Composable
+private fun SceneThumb(s: Spec, on: Boolean, label: String, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val img by produceState<ImageBitmap?>(null, s) {
+        value = withContext(Dispatchers.Default) { cached(ctx, s, 126, 273).asImageBitmap() }
+    }
+    val ring by animateFloatAsState(if (on) 1f else 0f, tween(300), label = "ring")
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.press(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.width(66.dp).aspectRatio(RATIO).clip(shape).background(Color(0xFF0A0A0A))
+                .border((1f + 1.5f * ring).dp, Paper.copy(alpha = .1f + .8f * ring), shape)
+        ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+        Spacer(Modifier.height(6.dp))
+        Txt(label, 12f, 700, alpha = .35f + .65f * ring, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MoodDot(m: Mood, on: Boolean, onClick: () -> Unit) {
+    val ring by animateFloatAsState(if (on) 1f else 0f, tween(300), label = "mring")
+    Column(Modifier.press(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(m.glow(), m.deep())))
+                .border((1f + 2f * ring).dp, Paper.copy(alpha = .1f + .85f * ring), CircleShape)
+        )
+        Spacer(Modifier.height(6.dp))
+        Txt(m.label(), 12f, 700, alpha = .35f + .65f * ring, maxLines = 1)
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+fun <T> Chips(items: List<T>, selected: T, label: (T) -> String, pick: (T) -> Unit) =
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         items.forEach { item ->
-            val a by animateFloatAsState(if (item == selected) 1f else .28f, tween(450), label = "opt")
-            Txt(item.name.lowercase(), 24f, 800, alpha = a, track = -.02f,
-                modifier = Modifier.tap { pick(item) }.padding(vertical = 12.dp))
+            val on = item == selected
+            val bg by animateColorAsState(if (on) Paper else Paper.copy(alpha = .08f), tween(300), label = "chipbg")
+            val fg by animateColorAsState(if (on) Ink else Paper.copy(alpha = .75f), tween(300), label = "chipfg")
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(CircleShape).background(bg).press { pick(item) }.padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center
+            ) { Txt(label(item), 15f, 700, color = fg) }
         }
+    }
+
+/**
+ * Everything a wall can be, in the order you would think of it: where it is, how it feels, when it
+ * was, how far back it goes, how it is grained, how the words sit. A small live preview rides at the top.
+ */
+@Composable
+fun StyleSheet(s: Spec, update: (Spec) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    fun set(n: Spec) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); update(n) }
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                Txt("Style", 34f, 800, track = -.03f)
+                Spacer(Modifier.height(6.dp))
+                Txt(s.memory(), 18f, 500, alpha = .55f, serif = true)
+                Spacer(Modifier.height(10.dp))
+                Txt("Surprise me", 15f, 700, alpha = .85f,
+                    modifier = Modifier.press { set(surprise(s)) }.padding(vertical = 14.dp))
+            }
+            Preview(s, Modifier.width(84.dp), lowRes = true)
+        }
+        Section("Scene") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 24.dp)) {
+                items(Pattern.entries.toList()) { pt ->
+                    SceneThumb(s.copy(pattern = pt), pt == s.pattern, pt.label()) { set(s.copy(pattern = pt)) }
+                }
+            }
+        }
+        Section("Mood") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(18.dp)) {
+                Mood.entries.forEach { m -> MoodDot(m, m == s.mood) { set(s.copy(mood = m)) } }
+            }
+        }
+        Section("Hour") { Chips(Hour.entries.toList(), s.hour, { it.label() }) { set(s.copy(hour = it)) } }
+        Section("Depth") { FluidSegment(listOf("Flat", "Layered", "Deep"), s.depth) { set(s.copy(depth = it)) } }
+        Section("Texture") { Chips(Texture.entries.toList(), s.texture, { it.label() }) { set(s.copy(texture = it)) } }
+        Section("Words") {
+            Chips(Layout.entries.toList(), s.layout, { it.label() }) { set(s.copy(layout = it)) }
+            Spacer(Modifier.height(8.dp))
+            Chips(Face.entries.toList(), s.face, { it.label() }) { set(s.copy(face = it)) }
+        }
+        Spacer(Modifier.height(28.dp))
+        Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)
     }
 }
