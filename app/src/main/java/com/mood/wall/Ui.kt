@@ -198,6 +198,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
     var accountEmail by remember { mutableStateOf("") }
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudMsg by remember { mutableStateOf("") }
+    var light by remember { mutableStateOf(p.getBoolean("light", false)) }
     var configured by remember { mutableStateOf(false) }
     // 1.13.0 — a plain float, not an Animatable. Every drag event used to launch a coroutine that called
     // snapTo() on the arc, and snapTo() takes a mutex: the events queued behind each other, the arc lagged
@@ -556,7 +557,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
             onDismissRequest = { sheet = "" },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             sheetMaxWidth = 560.dp,
-            containerColor = Color(0xFF0D0D10), contentColor = Paper,
+            containerColor = SheetGround, contentColor = Paper,
             scrimColor = Color.Black.copy(alpha = .4f),
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             dragHandle = { BottomSheetDefaults.DragHandle(color = Paper.copy(alpha = .2f)) }
@@ -593,6 +594,8 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     onSignOut = { Cloud.signOut(); signedIn = false; cloudMsg = "" },
                     onSync = { syncNow() },
                     onEdit = { sheet = ""; onEditProfile() },
+                    light = light,
+                    onLight = { light = it; setLight(it); p.edit().putBoolean("light", it).apply() },
                     onExport = {
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_SUBJECT, "QuoteWalls library")
@@ -722,7 +725,7 @@ fun Preview(
     Box(
         // 1.13.0 — a card with no image yet is the mood's own deep colour, not a hole: a poster waiting to be
         // printed reads as dark paper, where #0A0A0A read as a missing card.
-        modifier.aspectRatio(RATIO).clip(CARD).background(s.mood.deep().copy(alpha = .55f))
+        modifier.aspectRatio(RATIO).clip(CARD).background(s.mood.deep().copy(alpha = if (ThemeLight) .28f else .55f))
             .border(1.dp, Paper.copy(alpha = .08f), CARD)
             .onGloballyPositioned { where[0] = it }
             .then(
@@ -828,7 +831,7 @@ private fun Zoom(
                 .offset { IntOffset(lerp(z.from.left, 0f, t).roundToInt(), lerp(z.from.top, 0f, t).roundToInt()) }
                 .size(with(d) { lerp(z.from.width, w, t).toDp() }, with(d) { lerp(z.from.height, h, t).toDp() })
                 .graphicsLayer { translationY = pull; val sc = 1f - pullF * .5f; scaleX = sc; scaleY = sc }
-                .clip(RoundedCornerShape(with(d) { corner.toDp() })).background(Color(0xFF0A0A0A))
+                .clip(RoundedCornerShape(with(d) { corner.toDp() })).background(CardGround)
         ) {
             Crossfade(
                 big ?: z.lo,
@@ -854,8 +857,15 @@ private fun Zoom(
                         Txt(z.spec.author.ifEmpty { "Yours" }, 24f, 600, alpha = .92f, serif = true)
                         Txt(z.spec.memory(), 15f, 500, alpha = .6f, serif = true, maxLines = 1)
                     }
-                    Txt(if (kept) "Saved" else "Save", 15f, 700, alpha = if (kept) 1f else .7f,
-                        modifier = Modifier.tap { if (chromeA > .5f) onKeep() }.padding(vertical = 14.dp, horizontal = 4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 1.15.0 — the poster is already drawn at this size: hand that file to the share sheet
+                        Txt("Share", 15f, 700, alpha = .7f,
+                            modifier = Modifier.tap { if (chromeA > .5f) shareWall(ctx, z.spec) }
+                                .padding(vertical = 14.dp, horizontal = 4.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Txt(if (kept) "Saved" else "Save", 15f, 700, alpha = if (kept) 1f else .7f,
+                            modifier = Modifier.tap { if (chromeA > .5f) onKeep() }.padding(vertical = 14.dp, horizontal = 4.dp))
+                    }
                 }
                 SetButton(setLabel, setReady && chromeA > .5f) { onSet() }
                 Txt("SWIPE DOWN TO CLOSE", 10f, 700, alpha = .4f, track = .2f)
@@ -1071,7 +1081,7 @@ fun BoxScope.Dock(
         Modifier.align(if (wide) Alignment.BottomStart else Alignment.BottomCenter)
             .then(if (wide) Modifier.fillMaxWidth(.42f) else Modifier.fillMaxWidth()).safeDrawingPadding()
             .padding(horizontal = (24f - 12f * prog).dp).padding(bottom = (12f - 0f * prog).dp)
-            .clip(shape).background(Color(0xFF111114).copy(alpha = prog))
+            .clip(shape).background(TrackGround.copy(alpha = prog))
             .border(1.dp, Paper.copy(alpha = .08f * prog), shape)
             .padding((12f * prog).dp)
     ) {
@@ -1257,7 +1267,7 @@ private fun SceneThumb(s: Spec, on: Boolean, label: String, onClick: () -> Unit)
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.press(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.width(66.dp).aspectRatio(RATIO).clip(shape).background(Color(0xFF0A0A0A))
+            Modifier.width(66.dp).aspectRatio(RATIO).clip(shape).background(CardGround)
                 .border((1f + 1.5f * ring).dp, Paper.copy(alpha = .1f + .8f * ring), shape)
         ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
         Spacer(Modifier.height(6.dp))

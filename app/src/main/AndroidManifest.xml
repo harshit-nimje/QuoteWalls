@@ -10,5 +10,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 1.15.0 — today's wall on the home screen, without setting a wallpaper -->
+        <receiver android:name=".WallWidget" android:exported="true" android:label="Today's wall">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wall_widget_info" />
+        </receiver>
     </application>
 </manifest>

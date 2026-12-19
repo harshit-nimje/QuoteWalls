@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.work.*
 import android.content.ContentValues
+import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
 import android.view.WindowManager
@@ -71,6 +72,27 @@ fun save(ctx: Context, s: Spec) {
     ctx.contentResolver.openOutputStream(uri)!!.use { check(full(ctx, s).compress(Bitmap.CompressFormat.PNG, 100, it)) }
 }
 
+/**
+ * 1.15.0 — hand a rendered poster to the share sheet.
+ *
+ * The bitmap goes into MediaStore first and the sheet gets the content:// URI MediaStore handed back, with a
+ * read grant. No FileProvider, no manifest entry, no permission: the file is already somewhere the receiver can
+ * read, and it stays in Pictures/QuoteWalls where an export would have left it anyway.
+ */
+fun shareWall(ctx: Context, s: Spec) {
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, "quotewall_${System.currentTimeMillis()}.png")
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/QuoteWalls")
+    }
+    val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+    ctx.contentResolver.openOutputStream(uri)?.use { full(ctx, s).compress(Bitmap.CompressFormat.PNG, 100, it) }
+    val send = Intent(Intent.ACTION_SEND).setType("image/png")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ctx.startActivity(Intent.createChooser(send, "Share this wall").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 fun slot(hours: Long): Long {
     val now = System.currentTimeMillis()
     return (now + TimeZone.getDefault().getOffset(now)) / (hours * 3_600_000)
@@ -109,9 +131,13 @@ fun schedule(ctx: Context, hours: Long) {
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val light = prefs(this).getBoolean("light", false)
+        setLight(light)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = if (light) SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = if (light) SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
         setContent { QuoteTheme { Root() } }

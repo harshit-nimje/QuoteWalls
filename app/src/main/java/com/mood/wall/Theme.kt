@@ -13,7 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -32,8 +34,27 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-val Ink = Color(0xFF000000)
-val Paper = Color(0xFFF8F4EE)
+/**
+ * 1.15.0 — light mode, and only two colours to swap.
+ *
+ * Every surface in the app is built from `Ink` (the ground) and `Paper` (what is written on it), so the whole
+ * theme is those two inverted: paper ground, ink type. They are reads of one snapshot flag rather than
+ * parameters, which means the thirty-one places that use them — including the ones inside draw lambdas — follow
+ * it without a single call site changing, and a flip repaints in one frame.
+ */
+var ThemeLight by mutableStateOf(false)
+    private set
+
+/** Flip the ground. Called once at startup from prefs, and from the switch in Account. */
+fun setLight(on: Boolean) { ThemeLight = on }
+
+val Ink: Color get() = if (ThemeLight) Color(0xFFF6F1E7) else Color(0xFF000000)
+val Paper: Color get() = if (ThemeLight) Color(0xFF15150F) else Color(0xFFF8F4EE)
+
+// the three surfaces that used to be hardcoded dark, so a poster and a sheet read in both grounds
+val CardGround: Color get() = if (ThemeLight) Color(0xFFE8E1D3) else Color(0xFF0A0A0A)
+val SheetGround: Color get() = if (ThemeLight) Color(0xFFF2ECE1) else Color(0xFF0D0D10)
+val TrackGround: Color get() = if (ThemeLight) Color(0xFFDCD4C5) else Color(0xFF111114)
 
 @Immutable
 class Type(val sans: FontFamily, val serif: FontFamily)

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +51,7 @@ fun AccountSheet(
     onGoogle: () -> Unit, onPassword: (String, String, Boolean) -> Unit,
     onSignOut: () -> Unit, onSync: () -> Unit, onEdit: () -> Unit,
     onExport: () -> Unit = {}, onImport: () -> Unit = {},
+    light: Boolean = false, onLight: (Boolean) -> Unit = {},
 ) {
     var mail by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -121,7 +124,24 @@ fun AccountSheet(
 
         // 1.14.0 — the library is the one thing here that a reinstall takes away. It leaves as text and comes
         // back as text, so it needs no file provider, no permission and no account.
-        Spacer(Modifier.height(26.dp))
+        // 1.15.0 — paper ground, ink type. One switch, because the whole theme is two colours.
+        Spacer(Modifier.height(22.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt("Light mode", 17f, 700)
+                Txt("Paper ground, ink type.", 15f, 500, alpha = .5f, serif = true)
+            }
+            Switch(
+                light, onLight,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Ink, checkedTrackColor = Paper, checkedBorderColor = Paper,
+                    uncheckedThumbColor = Paper.copy(alpha = .6f), uncheckedTrackColor = Paper.copy(alpha = .12f),
+                    uncheckedBorderColor = Color.Transparent
+                )
+            )
+        }
+
+        Spacer(Modifier.height(22.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .1f)))
         Spacer(Modifier.height(16.dp))
         Txt("YOUR LIBRARY", 10f, 700, alpha = .35f, track = .16f)

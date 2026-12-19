@@ -166,11 +166,22 @@ Both are bundled as variable fonts and are set by weight axis at render time.
 
 ## Roadmap
 
-- [ ] Cloud sync of saved walls (needs an account service — nothing is wired yet)
-- [ ] Light mode: paper ground, ink type
-- [ ] Widget that shows today's quote without setting a wallpaper
-- [ ] Share sheet for a rendered poster
-- [ ] Signed release builds (keystore in repo secrets)
+All five are in as of 1.15.0. What each one turned out to be:
+
+- [x] **Cloud sync of saved walls** — this was already wired when the box was written: `Cloud.kt` pushes and
+  pulls through Firestore under `users/{uid}`, `syncNow()` merges both ways on sign-in, and the account sheet
+  says when the build has no credentials. The box was stale, not the feature.
+- [x] **Light mode: paper ground, ink type** — one switch in Account. The whole app is built from `Ink` (the
+  ground) and `Paper` (what is written on it), so the theme is those two inverted, plus the three surfaces that
+  used to be hardcoded dark. The status and navigation bars follow it.
+- [x] **Widget: today's wall** — a 2×3 poster on the home screen, one render a day seeded by the day, drawn by
+  the same `render()` through `goAsync()` so the update never blocks the broadcast. Tap it to open the app.
+- [x] **Share sheet for a rendered poster** — *Share* in the full-screen view writes the poster into
+  `Pictures/QuoteWalls` and hands MediaStore's own `content://` URI to the chooser: no file provider, no
+  permission, no second copy.
+- [x] **Signed release builds** — also already wired: the workflow decodes `KEYSTORE_BASE64`, passes
+  `KEYSTORE_PATH` and the three passwords to `assembleRelease`, and `build.gradle.kts` falls back to debug
+  signing on a fresh clone.
 
 ## License
 
