@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.13 — build 19 — 2026-12-19
+
+### Faster
+- one render per wall, on its own threads, drawn before you swipe to it (1.13) (0d9190c)
+
 ## v1.12 — build 18 — 2026-12-19
 
 ### Faster
