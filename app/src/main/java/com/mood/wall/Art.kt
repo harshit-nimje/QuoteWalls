@@ -106,6 +106,36 @@ private fun soft(w: Int, h: Int, down: Int, block: (Canvas) -> Unit): Bitmap {
     return out
 }
 
+/**
+ * The four colours a wall is lit by: its ground, its shadow, its light and its accent, after the hour has
+ * tinted them and the wall's own seed has nudged them. ARGB ints, ready for Color().
+ *
+ * 1.14.0 — the app used to light itself from `Mood.glow()`: seven fixed pairs, so every CALM wall sat in the
+ * same room. The renderer knows better, and now it says so.
+ */
+class WallPalette(val top: Int, val bottom: Int, val glow: Int, val accent: Int)
+
+fun paletteOf(s: Spec): WallPalette {
+    // the palette is the first thing a draw consumes from the wall's Random, so a fresh Random with the same
+    // seed gives exactly the colours that draw would use — no bitmap, no canvas, nothing to recycle
+    val p = paletteFor(s.mood, s.hourOf(), Random(s.text.hashCode() * 31 + s.seed))
+    return WallPalette(p.top, p.bottom, p.glow, p.accent)
+}
+
+/** Mood, then hour, then the wall's own nudge: the palette every draw starts from. */
+private fun paletteFor(mood: Mood, hour: Hour, r: Random): Palette {
+    val b = moodPalette(mood)
+    val t = tintFor(hour)
+    val a = Palette(
+        mix(b.top, t.top, t.amount), mix(b.bottom, t.bottom, t.amount),
+        mix(b.glow, t.glow, t.amount * .8f), mix(b.accent, t.glow, t.amount * .3f),
+    )
+    // every wall is nudged a few degrees warm or cool, so two of one mood are never twins
+    val target = if (r.nextBoolean()) hex(0xFFFFE2C4) else hex(0xFFC9DCFF)
+    val k = .04f + .10f * r.nextFloat()
+    return Palette(mix(a.top, target, k * .25f), mix(a.bottom, target, k * .5f), mix(a.glow, target, k), mix(a.accent, target, k * .6f))
+}
+
 // ---- The wall ---------------------------------------------------------------------------------
 
 /**
@@ -113,7 +143,7 @@ private fun soft(w: Int, h: Int, down: Int, block: (Canvas) -> Unit): Bitmap {
  * words, built far to near: sky, distant forms, air, near forms, then lens and film on top.
  * Everything is seeded from the quote, so a wall never changes under you; remix bumps the seed.
  */
-private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int) {
+private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int, val bias: Float = 0f) {
     val wf = w.toFloat()
     val hf = h.toFloat()
     val r = Random(s.text.hashCode() * 31 + s.seed)
@@ -142,18 +172,7 @@ private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int) {
     fun hz(a: Int) = tint(pal.haze, a)
     fun dn(base: Int) = max(1, (base * blurK).roundToInt())
 
-    private fun makePalette(): Palette {
-        val b = moodPalette(s.mood)
-        val t = tintFor(hour)
-        val a = Palette(
-            mix(b.top, t.top, t.amount), mix(b.bottom, t.bottom, t.amount),
-            mix(b.glow, t.glow, t.amount * .8f), mix(b.accent, t.glow, t.amount * .3f),
-        )
-        // every wall is nudged a few degrees warm or cool, so two of one mood are never twins
-        val target = if (r.nextBoolean()) hex(0xFFFFE2C4) else hex(0xFFC9DCFF)
-        val k = .04f + .10f * r.nextFloat()
-        return Palette(mix(a.top, target, k * .25f), mix(a.bottom, target, k * .5f), mix(a.glow, target, k), mix(a.accent, target, k * .6f))
-    }
+    private fun makePalette(): Palette = paletteFor(s.mood, hour, r)
 
     fun layer(down: Int, block: (Canvas, Paint) -> Unit) {
         val b = soft(w, h, dn(down)) { cv -> block(cv, Paint(Paint.ANTI_ALIAS_FLAG)) }
@@ -943,7 +962,8 @@ private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int) {
         val gapAuthor = tw * .045f
         val kickerGap = if (kicker != null) tw * .045f + kicker.height.toFloat() else 0f
         val blockH = author.height + gapAuthor + quote.height + gapRule + kickerGap
-        val blockBottom = if (comp == Layout.CENTER) th * .52f + blockH / 2 else bottomAnchor
+        // bias moves the block down (lock: clear of the clock) or up (home: clear of the dock)
+        val blockBottom = if (comp == Layout.CENTER) th * (.52f + bias) + blockH / 2 else bottomAnchor + th * bias
         val authorY = blockBottom - author.height.toFloat()
         val quoteY = authorY - gapAuthor - quote.height
         val ruleY = quoteY - gapRule
@@ -974,7 +994,7 @@ private class Wall(val ctx: Context, val s: Spec, val w: Int, val h: Int) {
  * A quote poster: a place, an hour, a few words. Three layouts, three faces, sixteen scenes, three
  * depths, each hour tinting the mood. Deterministic, so a wall never changes under you.
  */
-fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap = Wall(ctx, s, w, h).draw()
+fun render(ctx: Context, s: Spec, w: Int, h: Int, bias: Float = 0f): Bitmap = Wall(ctx, s, w, h, bias).draw()
 
 /** Thumbnail-sized render, cheap enough for a filmstrip. */
 fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)

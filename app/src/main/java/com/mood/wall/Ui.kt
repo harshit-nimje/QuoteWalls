@@ -1,5 +1,7 @@
 package com.mood.wall
 
+import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -344,17 +346,28 @@ fun Home(onEditProfile: () -> Unit = {}) {
     val heroAlpha = remember(tab) { Animatable(.45f) }
     LaunchedEffect(tab) { heroAlpha.animateTo(1f, tween(900)) }
     val mood = current?.mood ?: Mood.REFLECT
-    val glow by animateColorAsState(mood.glow(), tween(1800), label = "glow")
-    val deep by animateColorAsState(mood.deep(), tween(1800), label = "deep")
+    // 1.14.0 — the light behind the poster is the poster's own. The renderer tints a palette by hour and nudges
+    // it by seed; the app ignored all of that for seven fixed mood pairs, so two CALM walls lit the room the
+    // same way. Two clocks, too: the colours arrive at 2.4 s and 3.0 s, the breaths run at 9 s and 13 s, so the
+    // field never comes back into step with itself.
+    val pal = remember(current) { current?.let { paletteOf(it) } }
+    val glow by animateColorAsState(pal?.let { Color(it.glow) } ?: mood.glow(), tween(2400, easing = Cine), label = "glow")
+    val deep by animateColorAsState(pal?.let { Color(it.bottom) } ?: mood.deep(), tween(3000, easing = Cine), label = "deep")
     val breathe = rememberInfiniteTransition(label = "breathe")
-    val pulse by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    val pulse by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    val swell by breathe.animateFloat(0f, 1f, infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "swell")
 
     Box(
         Modifier.fillMaxSize().background(Ink).drawBehind {
-            drawRect(Brush.verticalGradient(listOf(deep.copy(alpha = .34f), Color.Transparent), startY = 0f, endY = size.height * .85f))
-            val c = Offset(size.width / 2f, size.height * .40f)
-            val r = size.width * (1.0f + .2f * pulse)
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .20f + .08f * pulse), Color.Transparent), center = c, radius = r), radius = r, center = c)
+            // the deep end of the wall, from the top, breathing on the slow clock
+            drawRect(Brush.verticalGradient(listOf(deep.copy(alpha = .30f + .08f * swell), Color.Transparent), startY = 0f, endY = size.height * .85f))
+            // the counter-light: the same wall coming up from under the dock, so the field has a floor
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, glow.copy(alpha = .06f + .05f * pulse)), startY = size.height * .58f, endY = size.height))
+            // the high glow drifts a little and breathes in size, so the light is never quite still
+            val cx = size.width * (.5f + .018f * (pulse - .5f))
+            val cy = size.height * (.40f + .012f * (swell - .5f))
+            val r = size.width * (1.0f + .22f * pulse)
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .18f + .10f * swell), Color.Transparent), center = Offset(cx, cy), radius = r), radius = r, center = Offset(cx, cy))
         }
     ) {
         val header: @Composable () -> Unit = {
@@ -579,10 +592,62 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     },
                     onSignOut = { Cloud.signOut(); signedIn = false; cloudMsg = "" },
                     onSync = { syncNow() },
-                    onEdit = { sheet = ""; onEditProfile() }
+                    onEdit = { sheet = ""; onEditProfile() },
+                    onExport = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_SUBJECT, "QuoteWalls library")
+                            .putExtra(Intent.EXTRA_TEXT, libraryJson(ctx))
+                        runCatching { ctx.startActivity(Intent.createChooser(send, "Export your walls")) }
+                    },
+                    onImport = {
+                        val clip = ctx.getSystemService(ClipboardManager::class.java)
+                        val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                        val added = importLibrary(ctx, text)
+                        saved = favs(ctx); mine = creations(ctx)
+                        val msg = if (added == null) "That is not a QuoteWalls library"
+                        else if (added.first + added.second == 0) "Nothing new to import"
+                        else "Imported ${added.first} saved \u00b7 ${added.second} made"
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    }
                 )
 
-                else -> custom?.let { c -> StyleSheet(c) { custom = it; manual = true } }
+                "looks" -> custom?.let { c -> LooksSheet(c) { custom = it; manual = true } }
+
+                else -> custom?.let { c -> StyleSheet(c, { custom = it; manual = true }) { sheet = "looks" } }
+            }
+        }
+    }
+}
+
+/**
+ * 1.14.0 — the sample book. Every scene across, every hour down, all drawn from the same line: the renderer is
+ * deterministic and the pool draws off the UI thread, so forty versions of one sentence cost less than a swipe.
+ * The cells are built from the look the sheet opened with, so tapping one re-draws nothing but its ring.
+ */
+@Composable
+fun LooksSheet(s: Spec, update: (Spec) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val base = remember(s.text, s.author) { s }
+    val hours = Hour.entries.filter { it != Hour.AUTO }
+    fun set(n: Spec) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); update(n) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 28.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Txt("Looks", 34f, 800, track = -.03f)
+            Spacer(Modifier.height(6.dp))
+            Txt("${Pattern.entries.size} scenes × ${hours.size} hours · tap one", 18f, 500, alpha = .55f, serif = true)
+            Spacer(Modifier.height(14.dp))
+        }
+        hours.forEach { hr ->
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, top = 10.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { Txt(hr.label().uppercase(), 10f, 700, alpha = .4f, track = .16f) }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 24.dp)) {
+                items(Pattern.entries.toList()) { pt ->
+                    val cell = base.copy(pattern = pt, hour = hr)
+                    SceneThumb(cell, pt == s.pattern && hr == s.hour, pt.label()) { set(cell) }
+                }
             }
         }
     }
@@ -1234,7 +1299,7 @@ fun <T> Chips(items: List<T>, selected: T, label: (T) -> String, pick: (T) -> Un
  * was, how far back it goes, how it is grained, how the words sit. A small live preview rides at the top.
  */
 @Composable
-fun StyleSheet(s: Spec, update: (Spec) -> Unit) {
+fun StyleSheet(s: Spec, update: (Spec) -> Unit, onLooks: () -> Unit = {}) {
     val haptic = LocalHapticFeedback.current
     fun set(n: Spec) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); update(n) }
     Column(
@@ -1247,8 +1312,13 @@ fun StyleSheet(s: Spec, update: (Spec) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Txt(s.memory(), 18f, 500, alpha = .55f, serif = true)
                 Spacer(Modifier.height(10.dp))
-                Txt("Surprise me", 15f, 700, alpha = .85f,
-                    modifier = Modifier.press { set(surprise(s)) }.padding(vertical = 14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt("Surprise me", 15f, 700, alpha = .85f,
+                        modifier = Modifier.press { set(surprise(s)) }.padding(vertical = 14.dp))
+                    Spacer(Modifier.width(18.dp))
+                    Txt("Looks", 15f, 700, alpha = .85f,
+                        modifier = Modifier.press(onLooks).padding(vertical = 14.dp))
+                }
             }
             Preview(s, Modifier.width(84.dp), lowRes = true)
         }

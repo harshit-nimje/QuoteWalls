@@ -48,6 +48,7 @@ fun AccountSheet(
     busy: Boolean, message: String,
     onGoogle: () -> Unit, onPassword: (String, String, Boolean) -> Unit,
     onSignOut: () -> Unit, onSync: () -> Unit, onEdit: () -> Unit,
+    onExport: () -> Unit = {}, onImport: () -> Unit = {},
 ) {
     var mail by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -116,6 +117,23 @@ fun AccountSheet(
         if (message.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
             Txt(message, 13f, 500, alpha = .7f, line = 1.45f)
+        }
+
+        // 1.14.0 — the library is the one thing here that a reinstall takes away. It leaves as text and comes
+        // back as text, so it needs no file provider, no permission and no account.
+        Spacer(Modifier.height(26.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .1f)))
+        Spacer(Modifier.height(16.dp))
+        Txt("YOUR LIBRARY", 10f, 700, alpha = .35f, track = .16f)
+        Spacer(Modifier.height(6.dp))
+        Txt(
+            "Saved and made walls live on this phone. Export them as text; paste an export back to restore it.",
+            13f, 500, alpha = .55f, line = 1.45f
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt("Export", 15f, 700, alpha = .85f, modifier = Modifier.press(onExport).padding(vertical = 14.dp))
+            Spacer(Modifier.width(20.dp))
+            Txt("Import from clipboard", 15f, 700, alpha = .85f, modifier = Modifier.press(onImport).padding(vertical = 14.dp))
         }
         Spacer(Modifier.height(18.dp))
         Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)
