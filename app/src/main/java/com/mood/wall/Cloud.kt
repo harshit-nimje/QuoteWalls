@@ -96,8 +96,60 @@ object Cloud {
         Unit
     }
 
+    /** A reset link, sent by Firebase. The one thing a password flow cannot do without. */
+    suspend fun resetPassword(email: String): Result<Unit> = runCatching {
+        val a = fa ?: error("Firebase is not configured in this build")
+        a.sendPasswordResetEmail(email.trim()).await()
+        Unit
+    }
+
+    /**
+     * 1.16.0 — delete the account, and everything on it.
+     *
+     * Play requires an account an app can create to also be an account it can delete, in the app, without
+     * writing to support. The walls go first: a deleted account that leaves its library in Firestore has not
+     * been deleted. Firebase refuses this if the sign-in is old — that comes back as "Sign in again", not as a
+     * failure nobody can act on.
+     */
+    suspend fun deleteAccount(): Result<Unit> = runCatching {
+        val u = user ?: error("Not signed in")
+        val store = db
+        runCatching {
+            val doc = store?.collection("users")?.document(u.uid)
+            listOf("saved", "creations").forEach { kind ->
+                doc?.collection(kind)?.get()?.await()?.documents?.forEach { it.reference.delete().await() }
+            }
+            doc?.delete()?.await()
+        }
+        u.delete().await()
+        Unit
+    }
+
     fun signOut() {
         runCatching { fa?.signOut() }
+    }
+
+    /**
+     * 1.16.0 — Firebase's errors are written for a developer with a console open. These are the six a person
+     * actually hits, said in a sentence they can act on; anything else falls through as itself.
+     */
+    fun errorLine(e: Throwable?): String {
+        val m = e?.message.orEmpty()
+        fun has(vararg keys: String) = keys.any { m.contains(it, true) }
+        return when {
+            has("Firebase is not configured", "Not signed in") -> m
+            has("password is invalid", "INVALID_LOGIN_CREDENTIALS", "credential is incorrect", "wrong-password") ->
+                "That email and password do not match."
+            has("no user record", "user-not-found") -> "No account with that email."
+            has("already in use", "email-already-in-use") -> "That email already has an account \u2014 sign in instead."
+            has("at least 6 characters", "weak-password") -> "A password needs six characters or more."
+            has("badly formatted", "invalid-email") -> "That does not look like an email address."
+            has("too many", "TOO_MANY_ATTEMPTS") -> "Too many attempts. Wait a minute."
+            has("network", "timeout", "unavailable", "UNAVAILABLE") -> "No connection. Try again in a moment."
+            has("operation-not-allowed", "not enabled") -> "That sign-in method is off in the Firebase console."
+            has("requires-recent-login") -> "Sign in again, then delete the account."
+            else -> m.ifBlank { "Something went wrong. Try again." }
+        }
     }
 
     /** "saved" or "creations". Batched, so a large library still syncs. */

@@ -14,6 +14,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.view.WindowManager
 import android.graphics.Bitmap
+import android.graphics.drawable.ColorDrawable
 import java.util.TimeZone
 import kotlin.random.Random
 import java.util.concurrent.TimeUnit
@@ -133,6 +134,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val light = prefs(this).getBoolean("light", false)
         setLight(light)
+        // 1.16.0 — the window is drawn before Compose is: in light mode the theme's black background showed as a
+        // black frame under a paper app. Paint the same ground the first frame will.
+        if (light) window.setBackgroundDrawable(ColorDrawable(0xFFF6F1E7.toInt()))
         enableEdgeToEdge(
             statusBarStyle = if (light) SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
             else SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

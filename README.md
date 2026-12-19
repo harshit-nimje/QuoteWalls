@@ -13,6 +13,22 @@ No account, no network, no analytics. Everything is drawn on the device with `Ca
 
 ---
 
+<div align="center">
+
+| Discover | Create | Style |
+|:--:|:--:|:--:|
+| <img src="docs/screens/discover.png" width="200" alt="The wheel: a poster at the centre, the neighbours rolled back"> | <img src="docs/screens/create.png" width="200" alt="Typing a line: the poster redraws as you type"> | <img src="docs/screens/style.png" width="200" alt="Style: scene, mood, hour, depth, texture, words"> |
+
+| Auto change | A wall, full screen |
+|:--:|:--:|
+| <img src="docs/screens/auto.png" width="200" alt="Auto change: off, 6h, 12h, 24h, and the account below"> | <img src="docs/screens/wall.png" width="200" alt="The woods are lovely, dark and deep — Frost, full screen"> |
+
+<sub>Every poster in these screenshots was drawn by `Art.kt` on the device. No bitmaps ship with the app.</sub>
+
+</div>
+
+---
+
 ## Install
 
 Grab the APK from the [latest release](https://github.com/harshit-nimje/QuoteWalls/releases/latest), then:
@@ -150,6 +166,47 @@ Every push to `main` runs `.github/workflows/apk.yml`, which:
 No manual tagging, no release notes to write. Write commit subjects in the conventional style
 (`feat: …`, `fix: …`) and the changelog writes itself. Full history: [CHANGELOG.md](CHANGELOG.md).
 
+## Publishing
+
+The build is publish-ready as it stands: signed release APK, an account flow that can be created,
+reset and deleted in the app, a privacy policy at [docs/privacy.md](docs/privacy.md), and no
+permission it does not need (`SET_WALLPAPER`, plus `INTERNET`/`ACCESS_NETWORK_STATE` for optional
+sync only).
+
+**Secrets.** Every push to `main` builds a signed release. Set these in *Settings → Secrets and
+variables → Actions*; the workflow passes each to Gradle, and a missing one leaves that feature off
+rather than breaking the build:
+
+| Secret | What it is |
+|---|---|
+| `KEYSTORE_BASE64` | the release keystore, `base64 -w0 release.jks` |
+| `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` | that keystore's three values |
+| `FB_API_KEY`, `FB_APP_ID`, `FB_PROJECT_ID` | the Firebase Android app's config |
+| `FB_BUCKET` | optional, only if the project has a storage bucket |
+| `GOOGLE_WEB_CLIENT_ID` | the **Web** OAuth client id, not the Android one — Credential Manager needs it |
+
+Locally, the same values go in `local.properties` as `firebase.apiKey`, `firebase.appId`,
+`firebase.projectId`, `firebase.storageBucket`, `google.webClientId`, plus `KEYSTORE_PATH` in the
+environment for a signed release.
+
+**Firebase console, once:**
+
+1. Authentication → Sign-in method: enable **Email/Password** and **Google**.
+2. Project settings → Your apps → the Android app: add the SHA-1 of the release keystore
+   (`keytool -list -v -keystore release.jks`). Google Sign-In fails without it, silently.
+3. Firestore → Rules: a signed-in user may read and write only their own document.
+
+```
+match /users/{uid}/{doc=**} {
+  allow read, write: if request.auth != null && request.auth.uid == uid;
+}
+```
+
+4. Firestore → create the database in production mode; the app needs no indexes.
+
+**Before a store listing:** bump `versionCode`/`versionName` in `app/build.gradle.kts` (the workflow
+tags `v<version>-b<run>`), and link the privacy policy from the listing.
+
 ## Privacy
 
 The app asks for no account and works fully offline. Nothing leaves the device unless you sign in:
@@ -187,3 +244,6 @@ All five are in as of 1.15.0. What each one turned out to be:
 
 No license file yet — treat the code as all rights reserved until one is added.
 The bundled fonts keep their own OFL terms.
+
+The app's privacy policy is [docs/privacy.md](docs/privacy.md): what stays on the phone, what a
+signed-in account stores, and how to delete it.

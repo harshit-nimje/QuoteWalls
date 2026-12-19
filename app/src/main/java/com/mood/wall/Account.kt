@@ -52,6 +52,7 @@ fun AccountSheet(
     onSignOut: () -> Unit, onSync: () -> Unit, onEdit: () -> Unit,
     onExport: () -> Unit = {}, onImport: () -> Unit = {},
     light: Boolean = false, onLight: (Boolean) -> Unit = {},
+    onReset: (String) -> Unit = {}, onDelete: () -> Unit = {},
 ) {
     var mail by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -84,10 +85,18 @@ fun AccountSheet(
             Spacer(Modifier.height(24.dp))
             SetButton(if (busy) "Syncing…" else "Sync now", !busy) { onSync() }
             Spacer(Modifier.height(8.dp))
-            Txt(
-                "Sign out", 15f, 700, alpha = .7f,
-                modifier = Modifier.tap { onSignOut() }.padding(vertical = 16.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(
+                    "Sign out", 15f, 700, alpha = .7f,
+                    modifier = Modifier.tap { onSignOut() }.padding(vertical = 16.dp)
+                )
+                Spacer(Modifier.width(22.dp))
+                // 1.16.0 — Play requires an account that can be created to be deletable in the app
+                Txt(
+                    "Delete account", 15f, 700, alpha = .55f,
+                    modifier = Modifier.tap { onDelete() }.padding(vertical = 16.dp)
+                )
+            }
         } else {
             GoogleButton(busy) { onGoogle() }
             Spacer(Modifier.height(22.dp))
@@ -106,11 +115,18 @@ fun AccountSheet(
                 onPassword(mail.trim(), pass, create)
             }
             Spacer(Modifier.height(10.dp))
-            Txt(
-                if (create) "I already have an account" else "Create an account instead",
-                13f, 700, alpha = .6f,
-                modifier = Modifier.tap { create = !create }.padding(vertical = 14.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(
+                    if (create) "I already have an account" else "Create an account instead",
+                    13f, 700, alpha = .6f,
+                    modifier = Modifier.tap { create = !create }.padding(vertical = 14.dp)
+                )
+                Spacer(Modifier.width(18.dp))
+                if (!create) Txt(
+                    "Forgot password?", 13f, 700, alpha = .6f,
+                    modifier = Modifier.tap { onReset(mail) }.padding(vertical = 14.dp)
+                )
+            }
             Txt(
                 "Edit your name", 13f, 700, alpha = .4f,
                 modifier = Modifier.tap { onEdit() }.padding(vertical = 10.dp)

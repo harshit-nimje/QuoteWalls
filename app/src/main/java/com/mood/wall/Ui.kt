@@ -578,7 +578,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                             val r = Cloud.google(ctx)
                             cloudBusy = false
                             if (r.isSuccess) syncNow()
-                            else cloudMsg = r.exceptionOrNull()?.message ?: "Google sign-in failed"
+                            else cloudMsg = Cloud.errorLine(r.exceptionOrNull())
                         }
                     },
                     onPassword = { mail, pass, create ->
@@ -588,12 +588,30 @@ fun Home(onEditProfile: () -> Unit = {}) {
                             else Cloud.signIn(mail, pass)
                             cloudBusy = false
                             if (r.isSuccess) syncNow()
-                            else cloudMsg = r.exceptionOrNull()?.message ?: "Sign-in failed"
+                            else cloudMsg = Cloud.errorLine(r.exceptionOrNull())
                         }
                     },
                     onSignOut = { Cloud.signOut(); signedIn = false; cloudMsg = "" },
                     onSync = { syncNow() },
                     onEdit = { sheet = ""; onEditProfile() },
+                    onReset = { mail ->
+                        cloudBusy = true; cloudMsg = ""
+                        scope.launch {
+                            val r = Cloud.resetPassword(mail)
+                            cloudBusy = false
+                            cloudMsg = if (r.isSuccess) "Reset link sent to ${mail.trim()}."
+                            else Cloud.errorLine(r.exceptionOrNull())
+                        }
+                    },
+                    onDelete = {
+                        cloudBusy = true; cloudMsg = ""
+                        scope.launch {
+                            val r = Cloud.deleteAccount()
+                            cloudBusy = false
+                            if (r.isSuccess) { signedIn = false; account = ""; accountEmail = ""; cloudMsg = "Account deleted." }
+                            else cloudMsg = Cloud.errorLine(r.exceptionOrNull())
+                        }
+                    },
                     light = light,
                     onLight = { light = it; setLight(it); p.edit().putBoolean("light", it).apply() },
                     onExport = {
