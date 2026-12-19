@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.7 — build 13 — 2026-12-19
+
+### Fixed
+- take the coroutine storm and the NaN path out of the preview (b774288)
+
 ## v1.7 — build 12 — 2026-12-18
 
 ### Fixed
