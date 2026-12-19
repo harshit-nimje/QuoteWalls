@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.8 — build 14 — 2026-12-19
+
+### New
+- seven moods, eighteen scenes, and how a wall is remembered (1.8) (54ac0eb)
+
 ## v1.7 — build 13 — 2026-12-19
 
 ### Fixed
