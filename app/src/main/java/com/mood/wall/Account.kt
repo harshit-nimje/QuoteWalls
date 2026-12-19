@@ -69,13 +69,11 @@ fun AccountSheet(
         Spacer(Modifier.height(28.dp))
 
         if (!configured) {
+            // unreachable from the UI now (the account row is hidden), kept so a deep link or an old build
+            // cannot land on a blank sheet
             Txt("Accounts are off in this build.", 17f, 700)
             Spacer(Modifier.height(10.dp))
-            Txt(
-                "Add firebase.apiKey, firebase.appId, firebase.projectId and google.webClientId to " +
-                    "local.properties, then rebuild. Everything else keeps working offline.",
-                13f, 500, alpha = .55f, line = 1.45f
-            )
+            Txt("Everything else keeps working offline.", 13f, 500, alpha = .55f, line = 1.45f)
         } else if (signedIn) {
             Txt(who, 24f, 800, track = -.02f, maxLines = 1)
             if (email.isNotBlank()) {

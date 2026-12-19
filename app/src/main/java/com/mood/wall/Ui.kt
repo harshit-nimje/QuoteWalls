@@ -567,7 +567,7 @@ fun Home(onEditProfile: () -> Unit = {}) {
                     every, { every = it; schedule(ctx, it) }, onlyFavs,
                     { onlyFavs = it; p.edit().putBoolean("onlyFavs", it).apply() },
                     vary, { vary = it; p.edit().putBoolean("vary", it).apply() },
-                    who, p.getString("email", "").orEmpty(), signedIn
+                    who, p.getString("email", "").orEmpty(), signedIn, configured
                 ) { sheet = "account" }
 
                 "account" -> AccountSheet(
@@ -1198,7 +1198,7 @@ fun SetButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 fun AutoSheet(
     every: Long, setEvery: (Long) -> Unit, onlyFavs: Boolean, setOnly: (Boolean) -> Unit,
     vary: Boolean, setVary: (Boolean) -> Unit,
-    who: String, email: String, signedIn: Boolean, onAccount: () -> Unit,
+    who: String, email: String, signedIn: Boolean, configured: Boolean, onAccount: () -> Unit,
 ) = Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 32.dp)) {
     Txt("Auto change", 34f, 800, track = -.03f)
     Spacer(Modifier.height(6.dp))
@@ -1237,23 +1237,27 @@ fun AutoSheet(
             )
         )
     }
-    Spacer(Modifier.height(24.dp))
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .1f)))
-    Spacer(Modifier.height(20.dp))
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Txt("ACCOUNT", 11f, 700, alpha = .4f, track = .16f)
-            Spacer(Modifier.height(8.dp))
-            Txt(who, 24f, 800, track = -.02f, maxLines = 1)
-            if (email.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Txt(email, 13f, 500, alpha = .5f, maxLines = 1)
+    // 1.17.0 — a build with no Firebase project has no account, so it has no account row at all. The old sheet
+    // offered "Sign in" and then explained, to a student, how to edit local.properties.
+    if (configured) {
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.copy(alpha = .1f)))
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt("ACCOUNT", 11f, 700, alpha = .4f, track = .16f)
+                Spacer(Modifier.height(8.dp))
+                Txt(who, 24f, 800, track = -.02f, maxLines = 1)
+                if (email.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Txt(email, 13f, 500, alpha = .5f, maxLines = 1)
+                }
+                Spacer(Modifier.height(6.dp))
+                Txt(if (signedIn) "Synced to your account" else "On this device only", 11f, 700, alpha = .3f, track = .1f)
             }
-            Spacer(Modifier.height(6.dp))
-            Txt(if (signedIn) "Synced to your account" else "On this device only", 11f, 700, alpha = .3f, track = .1f)
+            Txt(if (signedIn) "Account" else "Sign in", 15f, 700, alpha = .8f,
+                modifier = Modifier.tap { onAccount() }.padding(16.dp))
         }
-        Txt(if (signedIn) "Account" else "Sign in", 15f, 700, alpha = .8f,
-            modifier = Modifier.tap { onAccount() }.padding(16.dp))
     }
     Spacer(Modifier.height(18.dp))
     Txt("QuoteWalls ${BuildConfig.VERSION_NAME}", 11f, 700, alpha = .3f, track = .12f)

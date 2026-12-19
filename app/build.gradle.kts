@@ -23,7 +23,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.harshit.quotewalls"; minSdk = 26; targetSdk = 35
-        versionCode = 17; versionName = "1.16"
+        versionCode = 18; versionName = "1.17"
         buildConfigField("String", "FB_API_KEY", "\"${cred("firebase.apiKey", "FB_API_KEY")}\"")
         buildConfigField("String", "FB_APP_ID", "\"${cred("firebase.appId", "FB_APP_ID")}\"")
         buildConfigField("String", "FB_PROJECT_ID", "\"${cred("firebase.projectId", "FB_PROJECT_ID")}\"")
