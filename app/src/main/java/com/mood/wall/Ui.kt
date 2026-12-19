@@ -859,9 +859,11 @@ fun Caption(s: Spec?, index: Int, total: Int, tools: @Composable () -> Unit) =
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AnimatedContent(
                 line.first, Modifier.weight(1f).clipToBounds(),
+                // 1.12.0 — 700 ms in / 300 ms out per page meant the caption trailed the card by most of a
+                // second while the wheel turned, and restarted on every step of a scrub. 240 / 140 tracks it.
                 transitionSpec = {
-                    (fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 3 }) togetherWith
-                        (fadeOut(tween(300)) + slideOutVertically(tween(300)) { -it / 3 })
+                    (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 4 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
                 }, label = "name"
             ) { n -> Txt(n, fit(n), 800, track = -.03f, maxLines = 1) }
             if (s != null) Box(Modifier.offset(x = 12.dp)) { tools() }
@@ -873,15 +875,15 @@ fun Caption(s: Spec?, index: Int, total: Int, tools: @Composable () -> Unit) =
                     index, Modifier.clipToBounds(),
                     transitionSpec = {
                         val up = targetState > initialState
-                        (fadeIn(tween(550)) + slideInVertically(tween(650, easing = Cine)) { if (up) it else -it }) togetherWith
-                            (fadeOut(tween(250)) + slideOutVertically(tween(650, easing = Cine)) { if (up) -it else it })
+                        (fadeIn(tween(180)) + slideInVertically(tween(240, easing = Cine)) { if (up) it else -it }) togetherWith
+                            (fadeOut(tween(120)) + slideOutVertically(tween(200, easing = Cine)) { if (up) -it else it })
                     }, label = "folio"
                 ) { i -> Txt("%02d".format(i), 22f, 500, alpha = .92f, serif = true) }
                 Spacer(Modifier.width(12.dp))
             }
             AnimatedContent(
                 line.second,
-                transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(300)) }, label = "sub"
+                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) }, label = "sub"
             ) { t -> Txt(t, 16f, 500, alpha = .6f, serif = true, maxLines = 1) }
         }
     }
