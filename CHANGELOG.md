@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.17 — build 23 — 2026-12-19
+
+### Fixed
+- a build with no Firebase has no account row, not a developer note (1.17) (654332b)
+
 ## v1.16 — build 22 — 2026-12-19
 
 ### New
