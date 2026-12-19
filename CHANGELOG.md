@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.14 — build 20 — 2026-12-19
+
+### New
+- the light is the wall's own, the looks are a sample book, and the library travels (1.14) (122da0f)
+
 ## v1.13 — build 19 — 2026-12-19
 
 ### Faster
