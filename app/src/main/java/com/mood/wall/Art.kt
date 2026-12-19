@@ -1001,6 +1001,16 @@ private val walls = object : LruCache<String, Bitmap>(
  */
 private val renderGate = Semaphore(2)
 
+/**
+ * 1.11.0 — the same lookup without the render: a wall that has already been drawn paints on the first frame.
+ *
+ * A pager re-key (a shelf change, a tab change) throws away every composition, so a card started life with no
+ * image and painted its own black box for as long as the render took. The bitmap was usually still in the
+ * cache from the last visit; nothing was asking for it synchronously. Main thread only, and cheap: an
+ * LruCache get.
+ */
+fun cachedOrNull(s: Spec, w: Int, h: Int): Bitmap? = walls.get("$s|$w|$h")
+
 /** Same picture as [render], reused when we already have it. Safe to call off the main thread. */
 suspend fun cached(ctx: Context, s: Spec, w: Int, h: Int): Bitmap = renderGate.withPermit {
     val key = "$s|$w|$h"
