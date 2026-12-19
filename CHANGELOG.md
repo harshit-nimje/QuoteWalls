@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.11 — build 17 — 2026-12-19
+
+### Fixed
+- the stage stops going black mid-switch, and a card stops re-rendering under your thumb (1.11) (f6fd721)
+
 ## v1.10 — build 16 — 2026-12-19
 
 ### New
