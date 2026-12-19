@@ -2,6 +2,11 @@
 
 Every release, newest first. Generated from commits by `scripts/changelog.py`.
 
+## v1.16 — build 22 — 2026-12-19
+
+### New
+- screenshots in the README, a sign-in flow that can be finished, and a publishing page (1.16) (ef0abe0)
+
 ## v1.15 — build 21 — 2026-12-19
 
 ### New
