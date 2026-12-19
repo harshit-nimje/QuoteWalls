@@ -29,13 +29,14 @@ fun full(ctx: Context, s: Spec): Bitmap {
 }
 
 /**
- * What the full-screen preview draws. Same picture as [full] at screen width, capped so a foldable
- * cannot ask for a bitmap nobody can see, and cached so opening a wall twice allocates once.
+ * What the full-screen preview draws. Screen width, capped so a foldable cannot ask for a bitmap
+ * nobody can see. Deliberately not cached: one of these is ~10 MB, and holding several to save a
+ * re-render is how you run a phone out of heap.
  */
 fun preview(ctx: Context, s: Spec): Bitmap {
     val m = ctx.resources.displayMetrics
     val w = minOf(m.widthPixels, 1440).coerceAtLeast(540)
-    return cached(ctx, s, w, (w * 1170f / 540f).toInt())
+    return render(ctx, s, w, (w * 1170f / 540f).toInt())
 }
 
 // flags: 1 home, 2 lock, 3 both

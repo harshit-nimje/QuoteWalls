@@ -365,11 +365,12 @@ fun render(ctx: Context, s: Spec, w: Int, h: Int): Bitmap {
 fun thumb(ctx: Context, s: Spec): Bitmap = render(ctx, s, 180, 390)
 
 /**
- * Rendered walls, kept between previews. Every render allocates a full ARGB_8888 bitmap, and a wall
- * is deterministic from its Spec, so re-opening one should cost nothing. Bounded by heap, not count.
+ * Rendered cards, kept between swipes. A wall is deterministic from its Spec, so re-showing one
+ * should cost nothing. Bounded by heap and deliberately modest: these are ~2.5 MB each and the
+ * screen still needs room for the full-size preview.
  */
 private val walls = object : LruCache<String, Bitmap>(
-    (Runtime.getRuntime().maxMemory() / 8).toInt().coerceIn(8 shl 20, 48 shl 20)
+    (Runtime.getRuntime().maxMemory() / 12).toInt().coerceIn(6 shl 20, 24 shl 20)
 ) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }

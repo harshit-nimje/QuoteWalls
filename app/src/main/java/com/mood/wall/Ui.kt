@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -86,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -139,6 +141,7 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -601,10 +604,13 @@ private fun Zoom(
     val ctx = LocalContext.current
     val d = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val p = remember { Animatable(0f) }      // 0 = the card, 1 = the screen
-    val pull = remember { Animatable(0f) }   // downward drag, px
+    // Plain floats, not Animatable. Every drag event used to launch a coroutine to snapTo() an
+    // Animatable, which fights its mutex; here a drag is an assignment and nothing else.
+    var open by remember { mutableFloatStateOf(0f) }   // 0 = the card, 1 = the screen
+    var pull by remember { mutableFloatStateOf(0f) }   // drag, px, positive is down
     var closing by remember { mutableStateOf(false) }
     var chrome by remember { mutableStateOf(true) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
     val big by produceState<ImageBitmap?>(null, z.spec) {
         value = withContext(Dispatchers.Default) { preview(ctx, z.spec).asImageBitmap() }
     }
@@ -615,15 +621,18 @@ private fun Zoom(
     fun close() {
         if (closing) return
         closing = true
+        settleJob?.cancel()
         scope.launch {
-            launch { pull.animateTo(0f, tween(650, easing = Cine)) }
-            p.animateTo(0f, tween(700, easing = Cine))
+            launch { animate(pull, 0f, animationSpec = tween(650, easing = Cine)) { v, _ -> pull = v } }
+            animate(open, 0f, animationSpec = tween(700, easing = Cine)) { v, _ -> open = v }
             onClose()
         }
     }
     BackHandler { close() }
-    LaunchedEffect(Unit) {
-        p.animateTo(1f, tween(950, easing = Cine))
+    // Restarting on `closing` cancels the arrival animation the moment the hand takes over.
+    LaunchedEffect(closing) {
+        if (closing) return@LaunchedEffect
+        animate(0f, 1f, animationSpec = tween(950, easing = Cine)) { v, _ -> open = v }
         delay(3200)
         chrome = false
     }
@@ -632,39 +641,42 @@ private fun Zoom(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { close() } }
             .pointerInput(Unit) {
-                // One gesture, both directions. The signed travel decides, not the final pull
-                // position: a swipe up used to fall through to the system home gesture, which
-                // reads as the app closing. Down hands the wall back, up throws it away.
+                // One gesture, both directions: down hands the wall back, up throws it away.
                 var travel = 0f
                 detectVerticalDragGestures(
-                    onDragStart = { travel = 0f },
+                    onDragStart = { travel = 0f; settleJob?.cancel() },
                     onDragEnd = {
                         if (travel > size.height * .1f || travel < -size.height * .08f) close()
-                        else scope.launch { pull.animateTo(0f, spring(dampingRatio = .8f, stiffness = 300f)) }
+                        else settleJob = scope.launch {
+                            animate(pull, 0f, animationSpec = spring(dampingRatio = .8f, stiffness = 300f)) { v, _ -> pull = v }
+                        }
                     },
-                    onDragCancel = { scope.launch { pull.animateTo(0f) } },
+                    onDragCancel = {
+                        settleJob = scope.launch { animate(pull, 0f, animationSpec = tween(300)) { v, _ -> pull = v } }
+                    },
                 ) { change, dy ->
                     change.consume()
                     travel += dy
-                    // let the card follow the finger both ways; pullF only reacts to downward travel
-                    scope.launch { pull.snapTo((pull.value + dy).coerceIn(-size.height * .6f, size.height * .6f)) }
+                    pull = (pull + dy).coerceIn(-size.height * .6f, size.height * .6f)
                 }
             }
     ) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
-        val t = p.value
-        val pullF = (pull.value / h).coerceIn(0f, .6f)
+        val t = open.coerceIn(0f, 1f)
+        // h can be 0 for a frame while the overlay is measured; dividing by it produced NaN,
+        // and NaN in a graphicsLayer or a corner radius is a native crash, not a Kotlin one.
+        val pullF = if (h > 0f) (pull / h).coerceIn(0f, .6f) else 0f
 
         // the dark behind: the rest of the app recedes as the wall arrives
         Box(Modifier.fillMaxSize().background(Ink.copy(alpha = (t * .96f * (1f - pullF * 1.4f)).coerceIn(0f, 1f))))
 
-        val corner = lerp(with(d) { 28.dp.toPx() }, 0f, t) + pull.value * .12f
+        val corner = (lerp(with(d) { 28.dp.toPx() }, 0f, t) + pull * .12f).coerceAtLeast(0f)
         Box(
             Modifier
                 .offset { IntOffset(lerp(z.from.left, 0f, t).roundToInt(), lerp(z.from.top, 0f, t).roundToInt()) }
                 .size(with(d) { lerp(z.from.width, w, t).toDp() }, with(d) { lerp(z.from.height, h, t).toDp() })
-                .graphicsLayer { translationY = pull.value; val sc = 1f - pullF * .5f; scaleX = sc; scaleY = sc }
+                .graphicsLayer { translationY = pull; val sc = 1f - pullF * .5f; scaleX = sc; scaleY = sc }
                 .clip(RoundedCornerShape(with(d) { corner.toDp() })).background(Color(0xFF0A0A0A))
         ) {
             Crossfade(
