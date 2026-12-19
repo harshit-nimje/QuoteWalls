@@ -1,0 +1,51 @@
+name: Signing fingerprint
+
+# Prints the SHA-1 and SHA-256 of the release keystore. Run it from the Actions tab when the Firebase
+# console asks for a fingerprint — it is the same value `keytool -list -v` prints, without needing a
+# JDK or the .jks on your machine. A fingerprint is public information, not a secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fingerprint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 is empty or missing — set it in Settings → Secrets → Actions"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/release.jks"
+          echo "decoded $(stat -c %s "$RUNNER_TEMP/keys/release.jks") bytes"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Print fingerprints
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          out=$(keytool -list -v \
+            -keystore "$RUNNER_TEMP/keys/release.jks" \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" 2>&1)
+          echo "$out" | grep -E "Alias name:|SHA1:|SHA256:|Valid from:"
+          {
+            echo "## Release keystore fingerprint"
+            echo ""
+            echo '```'
+            echo "$out" | grep -E "Alias name:|SHA1:|SHA256:|Valid from:"
+            echo '```'
+            echo ""
+            echo "Add the SHA-1 in Firebase → Project settings → Your apps → the Android app → *Add fingerprint*."
+          } >> "$GITHUB_STEP_SUMMARY"

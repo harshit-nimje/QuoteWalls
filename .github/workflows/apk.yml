@@ -6,6 +6,9 @@ on:
       - 'CHANGELOG.md'
       - 'README.md'
       - 'docs/**'
+      # 1.17.0 — a change to the workflows is not a change to the app: it used to cut a release of
+      # identical code every time one was edited.
+      - '.github/**'
   workflow_dispatch:
 
 permissions:
